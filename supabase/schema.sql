@@ -20,9 +20,20 @@
 --                        transaction split the amount equally, to the cent
 --                        (the odd cents go to the first few, so the parts
 --                        always add up to the whole).
---   finance_wallet       the team's one wallet, which every transaction
---                        moves money in or out of: the month it starts and
---                        the balance it held then. Admins only.
+--   finance_help         help between teammates: one member gives another
+--                        part of what they earned, for the report. It moves
+--                        reported earnings only — the giver's down, the
+--                        receiver's up — never the money, the wallet or the
+--                        team's figures, since nothing leaves the team.
+--   finance_wallet       the team's one wallet, which every transaction but
+--                        a base fee moves money in or out of: the month it
+--                        starts and the balance it held then. Admins only.
+--   finance_screenshot   a screenshot kept with a transaction, as proof for
+--                        the report. The image is in the private Storage
+--                        bucket `finance-screenshots`, under the
+--                        transaction's id; the row says where and what it
+--                        is. Admins only, file and row: a screenshot shows
+--                        the whole amount, which members don't see.
 --
 -- Months run from the 20th to the 19th: "November" is Oct 20 – Nov 19. See
 -- finance_period() — and src/lib/month.ts, which says the same.
@@ -100,8 +111,9 @@ create table if not exists finance_share (
 /*
  * One row, or none until an admin sets it. The wallet starts on a month's
  * first day — a 20th — and every transaction from then on counts: money in
- * adds, money out takes away, base fees and transfers too, since they're
- * real money through it. Earlier transactions don't.
+ * adds, money out takes away, transfers too, since they're real money
+ * through it. Base fees don't: they're kept out of what the wallet holds.
+ * Earlier transactions don't count either.
  */
 create table if not exists finance_wallet (
   id              boolean primary key default true check (id),
@@ -110,6 +122,54 @@ create table if not exists finance_wallet (
   updated_by_name text,
   updated_at      timestamptz not null default now()
 );
+
+/*
+ * Help between teammates: what one member gives another of their earnings,
+ * for the report. "I earned 1000 and helped Ben with 200" reports me at 800
+ * and Ben at 200, while in reality I earned 1000 and Ben nothing. Real
+ * earnings, the money in and out, the wallet and the team's monthly figures
+ * are untouched: the money never leaves the team. Both members' names are
+ * kept, so the record outlives either of them.
+ */
+create table if not exists finance_help (
+  id               uuid primary key default gen_random_uuid(),
+  occurred_on      date not null default current_date,
+  from_member_id   uuid references member (id) on delete set null,
+  from_member_name text not null,
+  to_member_id     uuid references member (id) on delete set null,
+  to_member_name   text not null,
+  amount           numeric(14, 2) not null check (amount > 0),
+  reason           text check (reason is null or char_length(reason) <= 2000),
+  created_by       uuid default auth.uid() references member (id) on delete set null,
+  created_by_name  text,
+  created_at       timestamptz not null default now(),
+  updated_at       timestamptz not null default now()
+);
+
+create index if not exists finance_help_date_idx on finance_help (occurred_on desc, created_at desc);
+
+/*
+ * A screenshot kept with a transaction. The file itself is in Storage (see
+ * "Screenshots" below), at `path`: "<transaction id>/<file id>.<ext>". It
+ * has no name of its own. On screen and in a download it is named after the
+ * transaction's reason, worked out when it's shown (src/lib/screenshots.ts),
+ * so editing the reason renames it. `position` keeps the order they were
+ * added in. Removing the transaction removes these rows; the app removes the
+ * files first (Storage can't be deleted from SQL).
+ */
+create table if not exists finance_screenshot (
+  id              uuid primary key default gen_random_uuid(),
+  transaction_id  uuid not null references finance_transaction (id) on delete cascade,
+  path            text not null unique,
+  content_type    text not null check (content_type in ('image/png', 'image/jpeg', 'image/webp', 'image/gif')),
+  size_bytes      integer not null check (size_bytes > 0 and size_bytes <= 10485760),
+  position        integer not null default 0,
+  created_by_name text,
+  created_at      timestamptz not null default now(),
+  constraint finance_screenshot_in_its_folder check (starts_with(path, transaction_id::text || '/'))
+);
+
+create index if not exists finance_screenshot_transaction_idx on finance_screenshot (transaction_id, position);
 
 -- Transfers came after the first version.
 alter table finance_transaction add column if not exists transfer boolean not null default false;
@@ -227,6 +287,8 @@ alter table member enable row level security;
 alter table finance_transaction enable row level security;
 alter table finance_share enable row level security;
 alter table finance_wallet enable row level security;
+alter table finance_help enable row level security;
+alter table finance_screenshot enable row level security;
 
 -- A member reads their own row; an admin reads everyone's. Changes go through
 -- the app's server with the service role (adding someone means creating
@@ -258,6 +320,75 @@ create policy finance_share_write on finance_share
 drop policy if exists finance_wallet_all on finance_wallet;
 create policy finance_wallet_all on finance_wallet
   for all using (finance_is_admin()) with check (finance_is_admin());
+
+-- Help: an admin reads and writes all of it; a member reads the help they
+-- gave or got — whom it was between is theirs to know — and no other.
+drop policy if exists finance_help_select on finance_help;
+create policy finance_help_select on finance_help
+  for select using (
+    finance_is_admin()
+    or (finance_can_view() and (from_member_id = auth.uid() or to_member_id = auth.uid()))
+  );
+
+drop policy if exists finance_help_write on finance_help;
+create policy finance_help_write on finance_help
+  for all using (finance_is_admin()) with check (finance_is_admin());
+
+-- Screenshots show whole amounts, so they are for admins only too.
+drop policy if exists finance_screenshot_all on finance_screenshot;
+create policy finance_screenshot_all on finance_screenshot
+  for all using (finance_is_admin()) with check (finance_is_admin());
+
+-- ---------------------------------------------------------------------------
+-- Screenshots: the files
+--
+-- A private bucket. Nothing in it has a public address. An admin reads and
+-- writes it through Storage's API as themselves, and these policies on
+-- storage.objects let admins, and nobody else, at this bucket only. The app
+-- hands the browser short-lived signed links for uploading and viewing, made
+-- on the server under the same policies.
+--
+-- Skipped where there is no Storage (the throwaway database the tests use has
+-- a stand-in for it).
+-- ---------------------------------------------------------------------------
+
+do $$
+begin
+  if to_regclass('storage.buckets') is null or to_regclass('storage.objects') is null then
+    raise notice 'No Supabase Storage here: the screenshots bucket is skipped.';
+    return;
+  end if;
+
+  -- 10 MB a file, images only: the database's own check says the same.
+  insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+  values ('finance-screenshots', 'finance-screenshots', false, 10485760,
+          array['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
+  on conflict (id) do update
+    set public             = false,
+        file_size_limit    = excluded.file_size_limit,
+        allowed_mime_types = excluded.allowed_mime_types;
+
+  drop policy if exists finance_screenshots_read on storage.objects;
+  create policy finance_screenshots_read on storage.objects
+    for select to authenticated
+    using (bucket_id = 'finance-screenshots' and public.finance_is_admin());
+
+  drop policy if exists finance_screenshots_insert on storage.objects;
+  create policy finance_screenshots_insert on storage.objects
+    for insert to authenticated
+    with check (bucket_id = 'finance-screenshots' and public.finance_is_admin());
+
+  drop policy if exists finance_screenshots_update on storage.objects;
+  create policy finance_screenshots_update on storage.objects
+    for update to authenticated
+    using (bucket_id = 'finance-screenshots' and public.finance_is_admin())
+    with check (bucket_id = 'finance-screenshots' and public.finance_is_admin());
+
+  drop policy if exists finance_screenshots_delete on storage.objects;
+  create policy finance_screenshots_delete on storage.objects
+    for delete to authenticated
+    using (bucket_id = 'finance-screenshots' and public.finance_is_admin());
+end $$;
 
 -- ---------------------------------------------------------------------------
 -- Writing
@@ -406,6 +537,72 @@ begin
 end;
 $$;
 
+/**
+ * Records help between two members, or replaces one (`p_id`). Both must be
+ * active members today, and two different people; the amount above zero, to
+ * the cent. SECURITY INVOKER: the write policy decides, so admins only.
+ */
+create or replace function public.finance_save_help(
+  p_id          uuid,
+  p_occurred_on date,
+  p_from        uuid,
+  p_to          uuid,
+  p_amount      numeric,
+  p_reason      text
+)
+returns uuid
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  v_id   uuid := p_id;
+  v_from text;
+  v_to   text;
+begin
+  if not finance_is_admin() then
+    raise exception using errcode = 'insufficient_privilege', message = 'Only an admin records help.';
+  end if;
+  if p_amount is null or p_amount <= 0 or p_amount <> round(p_amount, 2) then
+    raise exception using errcode = 'check_violation', message = 'The amount must be above zero, to the cent.';
+  end if;
+  if p_from is null or p_to is null then
+    raise exception using errcode = 'check_violation', message = 'Choose who helps and who is helped.';
+  end if;
+  if p_from = p_to then
+    raise exception using errcode = 'check_violation', message = 'Someone can''t help themselves.';
+  end if;
+  select fm.name into v_from from finance_members() fm where fm.id = p_from;
+  select fm.name into v_to from finance_members() fm where fm.id = p_to;
+  if v_from is null or v_to is null then
+    raise exception using errcode = 'check_violation', message = 'Help is between active members of the team.';
+  end if;
+
+  if v_id is null then
+    insert into finance_help (occurred_on, from_member_id, from_member_name, to_member_id, to_member_name,
+                              amount, reason, created_by, created_by_name)
+    values (coalesce(p_occurred_on, current_date), p_from, v_from, p_to, v_to,
+            p_amount, nullif(btrim(p_reason), ''), auth.uid(), finance_my_name())
+    returning id into v_id;
+  else
+    update finance_help
+       set occurred_on      = coalesce(p_occurred_on, occurred_on),
+           from_member_id   = p_from,
+           from_member_name = v_from,
+           to_member_id     = p_to,
+           to_member_name   = v_to,
+           amount           = p_amount,
+           reason           = nullif(btrim(p_reason), ''),
+           updated_at       = now()
+     where id = v_id;
+    if not found then
+      raise exception using errcode = 'no_data_found', message = 'That help is gone.';
+    end if;
+  end if;
+  return v_id;
+end;
+$$;
+
 -- ---------------------------------------------------------------------------
 -- Reading
 --
@@ -500,7 +697,11 @@ as $$
    order by 1 desc
 $$;
 
-/** Each member's figures across every month — every member for an admin, only themselves for a member. */
+/**
+ * Each member's figures across every month — every member for an admin, only
+ * themselves for a member — and the help they got and gave, which moves
+ * their reported earnings (net + help_in − help_out) but not their real ones.
+ */
 drop function if exists public.finance_member_totals();
 create function public.finance_member_totals()
 returns table (
@@ -511,13 +712,28 @@ returns table (
   base_fee     numeric,
   transfer_in  numeric,
   transfer_out numeric,
-  net          numeric
+  net          numeric,
+  help_in      numeric,
+  help_out     numeric
 )
 language sql
 stable
 security definer
 set search_path = public
 as $$
+  with v as (
+    select s.member_id, s.member_name, s.amount, s.direction, s.base_fee, s.transfer,
+           0::numeric as help_in, 0::numeric as help_out
+      from finance_visible_shares() s
+    union all
+    select h.to_member_id, h.to_member_name, 0, 'in', false, false, h.amount, 0
+      from finance_help h
+     where finance_can_view() and (finance_is_admin() or h.to_member_id = auth.uid())
+    union all
+    select h.from_member_id, h.from_member_name, 0, 'out', false, false, 0, h.amount
+      from finance_help h
+     where finance_can_view() and (finance_is_admin() or h.from_member_id = auth.uid())
+  )
   select v.member_id,
          coalesce(max(m.name), max(v.member_name)),
          coalesce(sum(v.amount) filter (where v.direction = 'in' and not v.base_fee and not v.transfer), 0),
@@ -525,8 +741,10 @@ as $$
          coalesce(sum(v.amount) filter (where v.base_fee), 0),
          coalesce(sum(v.amount) filter (where v.transfer and v.direction = 'in'), 0),
          coalesce(sum(v.amount) filter (where v.transfer and v.direction = 'out'), 0),
-         coalesce(sum(case when v.direction = 'in' then v.amount else -v.amount end) filter (where not v.base_fee and not v.transfer), 0)
-    from finance_visible_shares() v
+         coalesce(sum(case when v.direction = 'in' then v.amount else -v.amount end) filter (where not v.base_fee and not v.transfer), 0),
+         coalesce(sum(v.help_in), 0),
+         coalesce(sum(v.help_out), 0)
+    from v
     left join finance_members() m on m.id = v.member_id
    group by v.member_id, case when v.member_id is null then v.member_name end
    order by lower(coalesce(max(m.name), max(v.member_name)))
@@ -555,6 +773,62 @@ as $$
     left join finance_members() m on m.id = v.member_id
    where not v.base_fee and not v.transfer
    group by v.member_id, case when v.member_id is null then v.member_name end, finance_period(v.occurred_on)
+$$;
+
+/**
+ * Every member's reported earnings by month: what they earned (in − out,
+ * base fees and transfers aside), plus the help they got, less the help they
+ * gave. Every member's, to anyone with access — the one figure members see
+ * of each other. What lies behind it — the real earnings and the help — is
+ * there for an admin and for the member's own rows; for anyone else it is
+ * null, so a member's real earnings stay their own.
+ */
+drop function if exists public.finance_report_months();
+create function public.finance_report_months()
+returns table (
+  member_id   uuid,
+  member_name text,
+  period      date,
+  reported    numeric,
+  earned      numeric,
+  help_in     numeric,
+  help_out    numeric
+)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  with moves as (
+    select s.member_id, s.member_name, finance_period(t.occurred_on) as period,
+           case when t.direction = 'in' then s.amount else -s.amount end as earned,
+           0::numeric as help_in, 0::numeric as help_out
+      from finance_share s
+      join finance_transaction t on t.id = s.transaction_id
+     where not t.base_fee and not t.transfer
+    union all
+    select h.to_member_id, h.to_member_name, finance_period(h.occurred_on), 0, h.amount, 0 from finance_help h
+    union all
+    select h.from_member_id, h.from_member_name, finance_period(h.occurred_on), 0, 0, h.amount from finance_help h
+  ),
+  totals as (
+    select m.member_id,
+           coalesce(max(u.name), max(m.member_name)) as member_name,
+           m.period,
+           sum(m.earned) as earned,
+           sum(m.help_in) as help_in,
+           sum(m.help_out) as help_out
+      from moves m
+      left join member u on u.id = m.member_id
+     group by m.member_id, case when m.member_id is null then m.member_name end, m.period
+  )
+  select t.member_id, t.member_name, t.period,
+         t.earned + t.help_in - t.help_out,
+         case when finance_is_admin() or t.member_id = auth.uid() then t.earned end,
+         case when finance_is_admin() or t.member_id = auth.uid() then t.help_in end,
+         case when finance_is_admin() or t.member_id = auth.uid() then t.help_out end
+    from totals t
+   where finance_can_view()
 $$;
 
 /**
@@ -599,8 +873,8 @@ $$;
 
 /**
  * The wallet: where it starts, the balance then, all the money in and out
- * since — every transaction, base fees and transfers too — and what it holds
- * now. Up to `p_until` (not included) when given, for a month's closing
+ * since — every transaction, transfers too, but not base fees, which are
+ * kept out of what the wallet holds — and what it holds now. Up to `p_until` (not included) when given, for a month's closing
  * balance. No row until it's set, and none for anyone but an admin:
  * SECURITY INVOKER, so the policies on the wallet and the transactions decide.
  */
@@ -630,6 +904,7 @@ as $$
     left join finance_transaction t
       on t.occurred_on >= w.starts_on
      and (p_until is null or t.occurred_on < p_until)
+     and not t.base_fee
    where finance_is_admin()
    group by w.id
 $$;
@@ -637,7 +912,8 @@ $$;
 /**
  * What the wallet held right after each transaction between two dates, in
  * the order they happened: by date, then by when they were recorded — the
- * order the transactions page lists them in, newest first. Transactions from
+ * order the transactions page lists them in, newest first. A base fee leaves
+ * it as it was, so its row shows the balance unchanged. Transactions from
  * before the wallet starts have none. Admins only.
  */
 create or replace function public.finance_wallet_balances(p_from date, p_to date)
@@ -652,7 +928,9 @@ as $$
       select t.id,
              t.occurred_on,
              w.opening_balance
-               + sum(case when t.direction = 'in' then t.amount else -t.amount end)
+               + sum(case when t.base_fee then 0
+                          when t.direction = 'in' then t.amount
+                          else -t.amount end)
                    over (order by t.occurred_on, t.created_at, t.id) as balance
         from finance_transaction t
         join finance_wallet w on t.occurred_on >= w.starts_on
@@ -682,14 +960,14 @@ do $$
 begin
   if exists (select 1 from pg_roles where rolname = 'authenticated') then
     grant usage on schema public to authenticated;
-    grant select, insert, update, delete on member, finance_transaction, finance_share, finance_wallet to authenticated;
+    grant select, insert, update, delete on member, finance_transaction, finance_share, finance_wallet, finance_help, finance_screenshot to authenticated;
   end if;
   if exists (select 1 from pg_roles where rolname = 'service_role') then
     grant usage on schema public to service_role;
-    grant select, insert, update, delete on member, finance_transaction, finance_share, finance_wallet to service_role;
+    grant select, insert, update, delete on member, finance_transaction, finance_share, finance_wallet, finance_help, finance_screenshot to service_role;
   end if;
   if exists (select 1 from pg_roles where rolname = 'anon') then
-    revoke all on member, finance_transaction, finance_share, finance_wallet from anon;
+    revoke all on member, finance_transaction, finance_share, finance_wallet, finance_help, finance_screenshot from anon;
   end if;
 end $$;
 
@@ -707,6 +985,8 @@ begin
     'public.finance_month_totals()',
     'public.finance_member_totals()',
     'public.finance_member_months()',
+    'public.finance_report_months()',
+    'public.finance_save_help(uuid, date, uuid, uuid, numeric, text)',
     'public.finance_my_shares(date, date)',
     'public.finance_set_wallet(date, numeric)',
     'public.finance_wallet(date)',

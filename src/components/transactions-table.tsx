@@ -1,18 +1,21 @@
 "use client";
 
-import { DeleteOutlined, EditOutlined } from "@ant-design/icons";
-import { App, Button, Empty, Popconfirm, Space, Table, Tag, Tooltip, Typography } from "antd";
+import { DeleteOutlined, EditOutlined, PictureOutlined, SwapRightOutlined } from "@ant-design/icons";
+import { App, Button, Empty, Image, Popconfirm, Space, Table, Tag, Tooltip, Typography } from "antd";
 import dayjs from "dayjs";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 
-import { deleteTransaction } from "@/app/actions";
+import { deleteHelp, deleteTransaction } from "@/app/actions";
+import { transactionScreenshots } from "@/app/screenshot-actions";
 import { Signed } from "@/components/figures";
+import { HelpDialog, helpDraftFrom } from "@/components/help-dialog";
 import { MemberAvatar, MemberName } from "@/components/member-avatar";
 import { draftFrom, TransactionDialog } from "@/components/transaction-dialog";
 import { Balance } from "@/components/wallet";
 import { money } from "@/lib/money";
-import type { Member, Share, Transaction } from "@/lib/types";
+import type { ScreenshotView } from "@/lib/screenshots";
+import { helpSign, type Member, type Share, type Transaction } from "@/lib/types";
 
 /** Whose share to show when the list is narrowed to one member: by account, or by name once it's gone. */
 export type Focus = { id: string | null; name: string } | null;
@@ -21,9 +24,12 @@ export const shareOf = (t: Transaction, focus: Focus): Share | undefined =>
   focus ? t.shares.find((s) => (focus.id ? s.member_id === focus.id : !s.member_id && s.member_name === focus.name)) : undefined;
 
 /**
- * Transactions as a table, for the history page. An admin edits and
- * removes from here. With a `focus`, amounts are that member's share, "of"
- * the whole. `showWallet` adds what the wallet held after each.
+ * Transactions as a table, for the history page, with help between
+ * teammates among them (rows with `help` set): tagged Help, who helped whom,
+ * and no wallet balance, since help moves no money. An admin edits
+ * and removes from here. With a `focus`, amounts are that member's share,
+ * "of" the whole — for help, what it did to their reported earnings.
+ * `showWallet` adds what the wallet held after each.
  */
 export function TransactionsTable({
   transactions,
@@ -31,6 +37,7 @@ export function TransactionsTable({
   canWrite,
   showWallet = false,
   focus = null,
+  perspective = null,
   empty,
 }: {
   transactions: Transaction[];
@@ -38,18 +45,37 @@ export function TransactionsTable({
   canWrite: boolean;
   showWallet?: boolean;
   focus?: Focus;
+  /** Whose side a help's amount is shown from when nothing is focused — a member's own view. */
+  perspective?: Focus;
   empty: ReactNode;
 }) {
   const router = useRouter();
   const { message } = App.useApp();
   const [editing, setEditing] = useState<{ key: number; transaction: Transaction } | null>(null);
+  // A transaction's screenshots, full size, while they're open.
+  const [gallery, setGallery] = useState<ScreenshotView[] | null>(null);
+  const [opening, setOpening] = useState<string | null>(null);
+  const side = focus ?? perspective;
+
+  const showScreenshots = async (t: Transaction) => {
+    setOpening(t.id);
+    const result = await transactionScreenshots(t.id);
+    setOpening(null);
+    if (!result.ok) return void message.error(result.error);
+    const viewable = result.screenshots.filter((s) => s.url);
+    if (!viewable.length) return void message.info("Its screenshots are missing from storage.");
+    setGallery(viewable);
+  };
 
   const remove = async (t: Transaction) => {
-    const result = await deleteTransaction(t.id);
+    const result = t.help ? await deleteHelp(t.help.id) : await deleteTransaction(t.id);
     if (!result.ok) return void message.error(result.error);
-    message.success("Transaction removed.");
+    message.success(t.help ? "Help removed." : "Transaction removed.");
     router.refresh();
   };
+
+  /** A help's amount from one member's side: −amount for the helper, +amount for the one helped. */
+  const helpValue = (t: Transaction) => (t.help && side ? helpSign(t.help, side) * t.amount : 0);
 
   return (
     <>
@@ -58,7 +84,7 @@ export function TransactionsTable({
         size="middle"
         dataSource={transactions}
         pagination={transactions.length > 50 ? { pageSize: 50, showSizeChanger: false } : false}
-        scroll={{ x: showWallet ? 1120 : 980 }}
+        scroll={{ x: (showWallet ? 1120 : 980) + (canWrite ? 64 : 0) }}
         locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={empty} /> }}
         columns={[
           {
@@ -74,25 +100,32 @@ export function TransactionsTable({
             title: "Type",
             key: "type",
             width: 150,
-            render: (_, t) => (
+            render: (_, t) =>
+              t.help ? (
+                <Tooltip title="Help between teammates — moves reported earnings only, never the money or the wallet">
+                  <Tag color="orange" variant="filled">
+                    Help
+                  </Tag>
+                </Tooltip>
+              ) : (
               <Space size={4} wrap>
-                <Tag color={t.direction === "in" ? "green" : "red"} bordered={false}>
+                <Tag color={t.direction === "in" ? "green" : "red"} variant="filled">
                   {t.direction === "in" ? "In" : "Out"}
                 </Tag>
                 {t.base_fee && (
-                  <Tag color="gold" bordered={false}>
+                  <Tag color="gold" variant="filled">
                     Base fee
                   </Tag>
                 )}
                 {t.transfer && (
                   <Tooltip title="Internal transfer — not counted in earnings">
-                    <Tag color="cyan" bordered={false}>
+                    <Tag color="cyan" variant="filled">
                       Transfer
                     </Tag>
                   </Tooltip>
                 )}
               </Space>
-            ),
+              ),
           },
           {
             title: focus ? (
@@ -105,8 +138,18 @@ export function TransactionsTable({
             dataIndex: "amount",
             align: "right",
             width: 140,
-            sorter: (a, b) => (a.direction === "in" ? 1 : -1) * a.amount - (b.direction === "in" ? 1 : -1) * b.amount,
+            sorter: (a, b) =>
+              (a.help ? helpValue(a) : (a.direction === "in" ? 1 : -1) * a.amount) -
+              (b.help ? helpValue(b) : (b.direction === "in" ? 1 : -1) * b.amount),
             render: (v: number, t) => {
+              if (t.help) {
+                const value = helpValue(t);
+                return (
+                  <Tooltip title={value ? "What it did to their reported earnings" : "Moves reported earnings from one to the other"}>
+                    <span>{value ? <Signed value={value} strong /> : <span className="tw-num" style={{ fontWeight: 600 }}>{money(v)}</span>}</span>
+                  </Tooltip>
+                );
+              }
               const sign = t.direction === "in" ? 1 : -1;
               // Narrowed to one member: their part of it, which is what their figures add up.
               const share = shareOf(t, focus);
@@ -133,7 +176,11 @@ export function TransactionsTable({
                   align: "right" as const,
                   width: 140,
                   render: (_: unknown, t: Transaction) =>
-                    t.wallet_after == null ? (
+                    t.help ? (
+                      <Tooltip title="Help moves no money — the wallet doesn't change">
+                        <span className="tw-num tw-zero">—</span>
+                      </Tooltip>
+                    ) : t.wallet_after == null ? (
                       <Tooltip title="From before the wallet starts">
                         <span className="tw-num tw-zero">—</span>
                       </Tooltip>
@@ -148,7 +195,13 @@ export function TransactionsTable({
             key: "members",
             width: 300,
             render: (_, t) =>
-              t.shares.length === 1 ? (
+              t.help ? (
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <MemberName name={t.help.from_member_name} removed={!t.help.from_member_id} />
+                  <SwapRightOutlined style={{ color: "#94a3b8" }} aria-label="helped" />
+                  <MemberName name={t.help.to_member_name} removed={!t.help.to_member_id} />
+                </span>
+              ) : t.shares.length === 1 ? (
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
                   {/* A member's own view: their share, and how many shared it. */}
                   <MemberName name={t.shares[0].member_name} removed={!t.shares[0].member_id} />
@@ -192,6 +245,35 @@ export function TransactionsTable({
             ellipsis: { showTitle: true },
             render: (v: string | null) => v ?? <Typography.Text type="secondary">—</Typography.Text>,
           },
+          ...(canWrite
+            ? [
+                {
+                  title: (
+                    <Tooltip title="Screenshots kept with it">
+                      <PictureOutlined aria-label="Screenshots" />
+                    </Tooltip>
+                  ),
+                  key: "screenshots",
+                  width: 64,
+                  align: "center" as const,
+                  render: (_: unknown, t: Transaction) =>
+                    t.screenshots ? (
+                      <Tooltip title={`View ${t.screenshots === 1 ? "its screenshot" : `its ${t.screenshots} screenshots`}`}>
+                        <Button
+                          size="small"
+                          type="text"
+                          icon={<PictureOutlined />}
+                          loading={opening === t.id}
+                          onClick={() => showScreenshots(t)}
+                          style={{ color: "#4f46e5", paddingInline: 4 }}
+                        >
+                          {t.screenshots}
+                        </Button>
+                      </Tooltip>
+                    ) : null,
+                },
+              ]
+            : []),
           {
             title: "Recorded by",
             key: "by",
@@ -222,8 +304,12 @@ export function TransactionsTable({
                         />
                       </Tooltip>
                       <Popconfirm
-                        title="Remove this transaction?"
-                        description="Every member's share of it goes too."
+                        title={t.help ? "Remove this help?" : "Remove this transaction?"}
+                        description={
+                          t.help
+                            ? "Both members' reported earnings go back to their real ones for it."
+                            : "Every member's share of it goes too."
+                        }
                         okText="Remove"
                         okButtonProps={{ danger: true }}
                         onConfirm={() => remove(t)}
@@ -238,7 +324,32 @@ export function TransactionsTable({
         ]}
       />
 
-      {editing && (
+      {gallery && (
+        <Image.PreviewGroup
+          items={gallery.map((s) => ({ src: s.url!, alt: s.name }))}
+          preview={{
+            open: true,
+            onOpenChange: (open) => {
+              if (!open) setGallery(null);
+            },
+            countRender: (current, total) => `${gallery[current - 1]?.name ?? ""} · ${current} of ${total}`,
+          }}
+        />
+      )}
+
+      {editing?.transaction.help && (
+        <HelpDialog
+          key={editing.key}
+          open
+          initial={helpDraftFrom(editing.transaction.help, dayjs(editing.transaction.occurred_on))}
+          members={members}
+          onClose={(saved) => {
+            setEditing(null);
+            if (saved) router.refresh();
+          }}
+        />
+      )}
+      {editing && !editing.transaction.help && (
         <TransactionDialog
           key={editing.key}
           open

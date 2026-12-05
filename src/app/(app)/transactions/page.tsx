@@ -1,5 +1,14 @@
 import { TransactionsView } from "@/components/transactions-view";
-import { loadMembers, loadMyTransactions, loadWallet, loadWalletBalances, toTransactions, TRANSACTION_SELECT } from "@/lib/load";
+import {
+  loadHelp,
+  loadMembers,
+  loadMyTransactions,
+  loadScreenshotCounts,
+  loadWallet,
+  loadWalletBalances,
+  toTransactions,
+  TRANSACTION_SELECT,
+} from "@/lib/load";
 import { currentMonth, monthRange, parseMonth } from "@/lib/month";
 import { createClient, currentViewer } from "@/lib/supabase/server";
 
@@ -31,23 +40,34 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/tra
   // An admin reads whole transactions, and the wallet after each and at the
   // month's end; a member, only their own share of each — the database gives
   // them nothing more.
-  const [{ members, error }, { transactions, error: transactionsError }, balances, closing] = await Promise.all([
+  const [{ members, error }, { transactions, error: transactionsError }, balances, closing, help, shots] = await Promise.all([
     loadMembers(),
     viewer.canWrite ? loadAllTransactions(from, to) : loadMyTransactions(from, to),
     viewer.canWrite ? loadWalletBalances(from, to) : null,
     viewer.canWrite ? loadWallet(to) : null,
+    // All of it for an admin; the help a member gave or got, for them.
+    loadHelp(from, to),
+    // Screenshots are for admins only.
+    viewer.canWrite ? loadScreenshotCounts(from, to) : null,
   ]);
 
   return (
     <TransactionsView
       canWrite={viewer.canWrite}
       month={month}
-      setupError={error || transactionsError || balances?.error || closing?.error ? "missing" : null}
+      setupError={error || transactionsError || balances?.error || closing?.error || help.error ? "missing" : null}
       members={members}
       transactions={
-        balances ? transactions.map((t) => ({ ...t, wallet_after: balances.balances.get(t.id) ?? null })) : transactions
+        balances
+          ? transactions.map((t) => ({
+              ...t,
+              wallet_after: balances.balances.get(t.id) ?? null,
+              screenshots: shots?.get(t.id) ?? 0,
+            }))
+          : transactions
       }
       wallet={closing?.wallet ?? null}
+      help={help.help}
       member={typeof params.member === "string" ? params.member : null}
     />
   );

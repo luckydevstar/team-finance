@@ -19,16 +19,29 @@ const Chart = dynamic(() => import("react-apexcharts"), {
 const CHART_HEIGHT = 320;
 
 /**
- * Gain and loss. Indigo, the app's accent, rather than green: red against
- * green is the pair red-green colour blindness can't tell apart (validated —
- * ΔE 5 for deutan, against 29.8 for this pair). A bar's side of zero says it
- * too, so colour is never the only cue.
+ * The two bars, by what they are, never by sign: real earnings in the app's
+ * indigo, reported in orange — the reference palette's next slot, validated
+ * as a pair (normal ΔE 39, colour-blind ΔE 31). A loss shows as a bar below
+ * zero and a minus sign, not as a different colour.
  */
-const GAIN = "#4f46e5";
-const LOSS = "#dc2626";
+const REAL = "#4f46e5";
+const REPORTED = "#eb6834";
+const LOSS_TEXT = "#b91c1c";
 
-/** A member's month: their money in and out, base fees and transfers aside. */
-export type EarningsMember = { key: string; name: string; removed: boolean; in: number; out: number };
+/**
+ * A member's month. `real` is their money in and out, base fees and transfers
+ * aside — null where the viewer may not see it (anyone else's, for a member).
+ * `reported` is what the report shows: real, plus help got, less help given.
+ */
+export type EarningsMember = {
+  key: string;
+  name: string;
+  removed: boolean;
+  real: { in: number; out: number } | null;
+  reported: number;
+  helpIn: number | null;
+  helpOut: number | null;
+};
 
 const escape = (text: string) =>
   text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -59,17 +72,36 @@ function niceScale(low: number, high: number) {
 }
 
 /**
- * Every member's earnings for one month, in one chart: a bar per member, the
- * month's in minus out with base fees and transfers not counted; hover for the in and out
- * behind it. Months run from the 20th to the 19th; the switcher picks one.
+ * Every member's earnings for one month, two bars each: real — the month's in
+ * minus out, base fees and transfers not counted — and reported, after help
+ * between teammates. Everyone sees everyone's reported bar; the real one is
+ * an admin's to see for all, a member's for themselves. Hover for
+ * what's behind them. Months run from the 20th to the 19th.
  */
 export function MemberEarnings({ month, members }: { month: Month; members: EarningsMember[] }) {
-  const nets = members.map((m) => Math.round((m.in - m.out) * 100) / 100);
-  const total = Math.round(nets.reduce((sum, v) => sum + v, 0) * 100) / 100;
-  const empty = members.every((m) => !m.in && !m.out);
+  const cents = (v: number) => Math.round(v * 100) / 100;
+  const reals = members.map((m) => (m.real ? cents(m.real.in - m.real.out) : null));
+  const reported = members.map((m) => cents(m.reported));
+
+  // The axis, from every value either bar shows.
+  const values = [...reported, ...reals.filter((v): v is number => v !== null)];
+  const scale = niceScale(Math.min(0, ...values), Math.max(0, ...values));
+
+  /**
+   * What the bars draw: a non-zero value is never shorter than 3.5% of the
+   * axis. A small month (+$110 on a $13k axis) would otherwise be under 2px —
+   * and the 2px white gap between bars would hide it altogether. Only the
+   * drawing is raised, never the figures: the tooltip and the total use the
+   * values themselves.
+   */
+  const floor = (scale.max - scale.min) * 0.035;
+  const drawn = (v: number | null) => (v === null || v === 0 ? v : Math.sign(v) * Math.max(Math.abs(v), floor));
+  const total = cents(reported.reduce((sum, v) => sum + v, 0));
+  const partial = members.some((m) => !m.real);
+  const empty = members.every((m) => !m.reported && !m.real?.in && !m.real?.out);
 
   const options = useMemo<ApexOptions>(() => {
-    const { min, max, ticks } = niceScale(Math.min(0, ...nets), Math.max(0, ...nets));
+    const { min, max, ticks } = scale;
     return {
       chart: {
         type: "bar",
@@ -79,17 +111,27 @@ export function MemberEarnings({ month, members }: { month: Month; members: Earn
         fontFamily: "inherit",
         parentHeightOffset: 0,
       },
-      colors: [GAIN],
+      colors: [REAL, REPORTED],
       plotOptions: {
         bar: {
-          columnWidth: members.length > 8 ? "70%" : "44%",
+          columnWidth: members.length > 6 ? "78%" : "56%",
           borderRadius: 4,
           borderRadiusApplication: "end",
-          colors: { ranges: [{ from: -1e12, to: -0.005, color: LOSS }] },
         },
       },
+      // A 2px gap of the card's white between a member's two bars.
+      stroke: { show: true, width: 2, colors: ["#ffffff"] },
       dataLabels: { enabled: false },
-      legend: { show: false },
+      legend: {
+        show: true,
+        position: "top",
+        horizontalAlign: "left",
+        fontSize: "12px",
+        labels: { colors: "#475569" },
+        markers: { size: 6, shape: "square", offsetX: -2 },
+        itemMargin: { horizontal: 10 },
+        onItemClick: { toggleDataSeries: false },
+      },
       grid: { borderColor: "#eef2f7", strokeDashArray: 3, padding: { left: 8, right: 8, top: -8, bottom: 0 } },
       xaxis: {
         categories: members.map((m) => (m.removed ? `${m.name} (removed)` : m.name)),
@@ -112,20 +154,30 @@ export function MemberEarnings({ month, members }: { month: Month; members: Earn
         shared: true,
         custom: ({ dataPointIndex }: { dataPointIndex: number }) => {
           const member = members[dataPointIndex];
-          const net = nets[dataPointIndex];
+          const real = reals[dataPointIndex];
+          const shown = reported[dataPointIndex];
+          const row = (label: string, value: string, opts: { ink?: string; strong?: boolean; swatch?: string } = {}) => `
+              <div style="display:flex;justify-content:space-between;gap:16px;align-items:center">
+                <span style="color:#64748b;display:inline-flex;align-items:center;gap:6px">${
+                  opts.swatch ? `<span style="width:8px;height:8px;border-radius:2px;background:${opts.swatch}"></span>` : ""
+                }${escape(label)}</span>
+                <${opts.strong ? "b" : "span"} style="color:${opts.ink ?? "#0f172a"}">${escape(value)}</${opts.strong ? "b" : "span"}>
+              </div>`;
+          const helped = member.helpIn || member.helpOut;
           return `
-            <div style="padding:10px 12px;min-width:200px;font-size:12px;line-height:1.6;color:#0f172a">
+            <div style="padding:10px 12px;min-width:220px;font-size:12px;line-height:1.6;color:#0f172a">
               <div style="font-weight:600">${escape(member.name)}</div>
               <div style="color:#64748b;margin-bottom:6px">${escape(monthLabel(month))} · ${escape(monthSpan(month))}</div>
-              <div style="display:flex;justify-content:space-between;gap:16px">
-                <span style="color:#64748b">Earned</span>
-                <b style="color:${net < 0 ? LOSS : GAIN}">${escape(signedMoney(net))}</b>
-              </div>
-              <div style="display:flex;justify-content:space-between;gap:16px">
-                <span style="color:#64748b">In</span><span>${escape(money(member.in))}</span>
-              </div>
-              <div style="display:flex;justify-content:space-between;gap:16px">
-                <span style="color:#64748b">Out</span><span>${escape(money(member.out))}</span>
+              ${
+                real === null
+                  ? row("Real", "Theirs to see", { swatch: REAL, ink: "#94a3b8" })
+                  : row("Real", signedMoney(real), { swatch: REAL, strong: true, ink: real < 0 ? LOSS_TEXT : undefined }) +
+                    row("In", money(member.real!.in)) +
+                    row("Out", money(member.real!.out))
+              }
+              ${helped ? row("Help got", money(member.helpIn ?? 0)) + row("Help given", money(member.helpOut ?? 0)) : ""}
+              <div style="border-top:1px solid #eef2f7;margin-top:4px;padding-top:4px">
+                ${row("Reported", signedMoney(shown), { swatch: REPORTED, strong: true, ink: shown < 0 ? LOSS_TEXT : undefined })}
               </div>
             </div>`;
         },
@@ -150,10 +202,13 @@ export function MemberEarnings({ month, members }: { month: Month; members: Earn
     >
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", justifyContent: "space-between", gap: 8, marginBottom: 8 }}>
         <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-          In minus out, base fees and transfers not counted · hover a bar for its in and out
+          {partial
+            ? "Everyone's reported earnings, and your real ones beside yours"
+            : "Real: in minus out, base fees and transfers not counted · Reported: plus help got, less help given"}{" "}
+          · hover a member for more
         </Typography.Text>
         <span style={{ fontSize: 13 }}>
-          <Typography.Text type="secondary">Everyone </Typography.Text>
+          <Typography.Text type="secondary">Everyone, reported </Typography.Text>
           <Signed value={total} strong />
         </span>
       </div>
@@ -162,7 +217,15 @@ export function MemberEarnings({ month, members }: { month: Month; members: Earn
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`Nothing recorded in ${monthLabel(month)}.`} />
         </div>
       ) : (
-        <Chart type="bar" height={CHART_HEIGHT} options={options} series={[{ name: "Earned", data: nets }]} />
+        <Chart
+          type="bar"
+          height={CHART_HEIGHT}
+          options={options}
+          series={[
+            { name: "Real", data: reals.map(drawn) },
+            { name: "Reported", data: reported.map(drawn) },
+          ]}
+        />
       )}
     </Card>
   );

@@ -27,6 +27,14 @@ export type Transaction = {
   split?: number;
   /** For an admin: what the wallet held right after this one — null from before the wallet starts. */
   wallet_after?: number | null;
+  /** For an admin: how many screenshots are kept with it. */
+  screenshots?: number;
+  /**
+   * Set when this row is help between teammates shown among the
+   * transactions (see helpRow()): not money in or out, so `direction`,
+   * `shares` and the wallet mean nothing for it.
+   */
+  help?: Help;
 };
 
 /**
@@ -46,8 +54,57 @@ export type Totals = {
 /** A month's figures, from finance_month_totals(). `period` is its first day, e.g. 2026-11-01 for November. */
 export type MonthTotals = Totals & { period: string; starts_on: string; ends_on: string; transactions: number };
 
-/** A member's figures across every month, from finance_member_totals(). */
-export type MemberTotals = Totals & { member_id: string | null; member_name: string };
+/**
+ * A member's figures across every month, from finance_member_totals(), with
+ * the help they got and gave: their reported earnings are net + help_in −
+ * help_out; their real ones are net.
+ */
+export type MemberTotals = Totals & { member_id: string | null; member_name: string; help_in: number; help_out: number };
+
+/** A help record as a row of the transactions table, keyed apart from the transactions. */
+export function helpRow(h: Help): Transaction {
+  return {
+    id: `help:${h.id}`,
+    occurred_on: h.occurred_on,
+    direction: "in",
+    amount: h.amount,
+    base_fee: false,
+    transfer: false,
+    reason: h.reason,
+    created_by: null,
+    created_by_name: h.created_by_name,
+    created_at: h.created_at,
+    shares: [],
+    help: h,
+  };
+}
+
+/** Whether a member gave (−) or got (+) a help, from their side; 0 if it isn't theirs. */
+export function helpSign(h: Help, member: { id: string | null; name: string }): number {
+  const is = (id: string | null, name: string) => (member.id ? id === member.id : !id && name === member.name);
+  if (is(h.from_member_id, h.from_member_name)) return -1;
+  if (is(h.to_member_id, h.to_member_name)) return 1;
+  return 0;
+}
+
+/**
+ * Help between teammates, from finance_help: one member gives another part of
+ * what they earned, for the report. It moves reported earnings only — never
+ * the money, the wallet or the team's figures. An admin sees all of
+ * it; a member, the help they gave or got.
+ */
+export type Help = {
+  id: string;
+  occurred_on: string;
+  from_member_id: string | null;
+  from_member_name: string;
+  to_member_id: string | null;
+  to_member_name: string;
+  amount: number;
+  reason: string | null;
+  created_by_name: string | null;
+  created_at: string;
+};
 
 /**
  * The team's wallet, from finance_wallet(): the day it starts (a month's

@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 
 import { money, signedMoney, splitEvenly } from "../src/lib/money";
+import { fileSize, screenshotBase, screenshotNames } from "../src/lib/screenshots";
 import { currentMonth, monthKey, monthLabel, monthOf, monthRange, monthSpan, parseMonth, shiftMonth } from "../src/lib/month";
 
 let passed = 0;
@@ -64,6 +65,50 @@ check("steps across a year", () => {
 check("keys and labels", () => {
   assert.equal(monthKey({ year: 2026, month: 3 }), "2026-03");
   assert.equal(monthLabel({ year: 2026, month: 11 }), "November 2026");
+});
+
+console.log("screenshot names: the note, as a file name");
+check("words to lowercase, joined by hyphens", () =>
+  assert.equal(screenshotBase("IPRoyal proxies — Nov", "2026-11-03"), "iproyal-proxies-nov"),
+);
+check("apostrophes vanish, & reads as and, punctuation goes", () =>
+  assert.equal(screenshotBase("Client's payment (Upwork) & fees!", "2026-11-03"), "clients-payment-upwork-and-fees"),
+);
+check("accents drop, the letters stay", () => assert.equal(screenshotBase("Café Zoë", "2026-11-03"), "cafe-zoe"));
+check("no note, or nothing usable, names it for its date", () => {
+  assert.equal(screenshotBase(null, "2026-11-03"), "transaction-2026-11-03");
+  assert.equal(screenshotBase("  ——  ", "2026-11-03"), "transaction-2026-11-03");
+  assert.equal(screenshotBase("日本語", "2026-11-03"), "transaction-2026-11-03");
+});
+check("a long note is cut at a word, 80 at most", () => {
+  const base = screenshotBase("monthly payment for the residential proxies used across every profile this november and december", "2026-11-03");
+  assert.ok(base.length <= 80, base);
+  assert.ok(!base.endsWith("-"));
+  assert.equal(base, "monthly-payment-for-the-residential-proxies-used-across-every-profile-this");
+});
+check("one screenshot keeps the name; several are numbered in order", () => {
+  assert.deepEqual(screenshotNames([{ base: "proxies", type: "image/png" }]), ["proxies.png"]);
+  assert.deepEqual(
+    screenshotNames([
+      { base: "proxies", type: "image/png" },
+      { base: "proxies", type: "image/jpeg" },
+      { base: "upwork", type: "image/webp" },
+    ]),
+    ["proxies-1.png", "proxies-2.jpg", "upwork.webp"],
+  );
+});
+check("names never collide, even with a note that ends in a number", () => {
+  const names = screenshotNames([
+    { base: "proxy-1", type: "image/png" },
+    { base: "proxy", type: "image/png" },
+    { base: "proxy", type: "image/png" },
+  ]);
+  assert.equal(new Set(names).size, 3);
+  assert.deepEqual(names, ["proxy-1.png", "proxy-1-2.png", "proxy-2.png"]);
+});
+check("sizes read as KB and MB", () => {
+  assert.equal(fileSize(830 * 1024), "830 KB");
+  assert.equal(fileSize(2.4 * 1024 * 1024), "2.4 MB");
 });
 
 console.log(`\n✓ ${passed} checks passed`);

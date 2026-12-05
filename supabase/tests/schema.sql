@@ -339,13 +339,14 @@ select 'once deactivated, Ana reads nothing — not even her own' as check,
 reset role;
 
 \echo ''
-\echo '=== 8. names: the schema creates exactly its four tables ==='
-select 'member, finance_transaction, finance_share and finance_wallet — nothing else' as check,
-       array_agg(tablename::text order by tablename) = array['finance_share', 'finance_transaction', 'finance_wallet', 'member'] as expect_true
+\echo '=== 8. names: the schema creates exactly its six tables ==='
+select 'member and the five finance tables — nothing else' as check,
+       array_agg(tablename::text order by tablename)
+         = array['finance_help', 'finance_screenshot', 'finance_share', 'finance_transaction', 'finance_wallet', 'member'] as expect_true
   from pg_tables where schemaname = 'public';
 
 \echo ''
-\echo '=== 9. the wallet: every transaction from its start, admins only ==='
+\echo '=== 9. the wallet: every transaction from its start but base fees, admins only ==='
 set role authenticated;
 set test.uid = '00000000-0000-0000-0000-0000000000a0';
 select 'no wallet until it is set' as check, (select count(*) from finance_wallet()) = 0 as expect_true;
@@ -362,14 +363,14 @@ select finance_set_wallet('2026-10-20', 1000);
 select 'one wallet, signed by who set it' as check,
        (select count(*) from finance_wallet) = 1
        and (select updated_by_name from finance_wallet) = 'Boss' as expect_true;
--- November: +300, −30 base fee, +200 and −50 transfers, −20 → +400. October's don't count.
-select 'it holds 1000 + 500 in − 100 out = 1400 — base fees and transfers count here' as check,
-       starts_on = '2026-10-20' and opening_balance = 1000 and total_in = 500 and total_out = 100 and balance = 1400 as expect_true
+-- November: +300, a 30 base fee (not counted), +200 and −50 transfers, −20 → +430. October's don't count.
+select 'it holds 1000 + 500 in − 70 out = 1430 — transfers count here, base fees don''t' as check,
+       starts_on = '2026-10-20' and opening_balance = 1000 and total_in = 500 and total_out = 70 and balance = 1430 as expect_true
   from finance_wallet();
 select 'up to its start, it holds what it started with' as check,
        balance = 1000 as expect_true from finance_wallet('2026-10-20');
-select 'the balance after each, in the order they happened' as check,
-       array_agg(b.balance order by t.occurred_on, t.created_at) = array[1300, 1270, 1470, 1420, 1400]::numeric[] as expect_true
+select 'the balance after each, in the order they happened — a base fee leaves it as it was' as check,
+       array_agg(b.balance order by t.occurred_on, t.created_at) = array[1300, 1300, 1500, 1450, 1430]::numeric[] as expect_true
   from finance_wallet_balances('2026-10-20', '2026-11-20') b
   join finance_transaction t on t.id = b.transaction_id;
 select 'transactions before it starts have no balance' as check,
@@ -386,4 +387,194 @@ begin
 exception
   when insufficient_privilege then raise notice 'PASS: only an admin sets the wallet';
 end $$;
+reset role;
+\echo ''
+\echo '=== 10. help between teammates: reported earnings only, and everyone sees those ==='
+-- By now the active members are Boss and Cy (Ana was deactivated, Ben deleted, Dee is inactive).
+set role authenticated;
+set test.uid = '00000000-0000-0000-0000-0000000000a0';
+create temp table before_months as select * from finance_month_totals();
+create temp table before_wallet as select balance from finance_wallet();
+-- Boss earned 0 in November and helps Cy with 150; edited from 100.
+select finance_save_help(null, '2026-11-04', '00000000-0000-0000-0000-0000000000a0',
+  '00000000-0000-0000-0000-0000000000b3', 100, 'Covering Cy''s base fee') as help_id \gset
+select finance_save_help(:'help_id', '2026-11-04', '00000000-0000-0000-0000-0000000000a0',
+  '00000000-0000-0000-0000-0000000000b3', 150, 'Covering Cy''s base fee') is not null as edited \gset
+do $$
+begin
+  perform finance_save_help(null, '2026-11-04', '00000000-0000-0000-0000-0000000000a0',
+    '00000000-0000-0000-0000-0000000000a0', 10, null);
+  raise exception 'FAIL: someone helped themselves';
+exception
+  when check_violation then raise notice 'PASS: nobody helps themselves';
+end $$;
+do $$
+begin
+  perform finance_save_help(null, '2026-11-04', '00000000-0000-0000-0000-0000000000a0',
+    '00000000-0000-0000-0000-0000000000b1', 10, null);
+  raise exception 'FAIL: help went to someone who is no longer a member';
+exception
+  when check_violation then raise notice 'PASS: help is between members only';
+end $$;
+do $$
+begin
+  perform finance_save_help(null, '2026-11-04', '00000000-0000-0000-0000-0000000000a0',
+    '00000000-0000-0000-0000-0000000000b3', 10.005, null);
+  raise exception 'FAIL: help of a fraction of a cent';
+exception
+  when check_violation then raise notice 'PASS: help is to the cent';
+end $$;
+select 'help is recorded once, edited in place, with both names' as check,
+       (select count(*) from finance_help) = 1
+       and (select amount from finance_help) = 150
+       and (select from_member_name || ' → ' || to_member_name from finance_help) = 'Boss → Cy' as expect_true;
+select 'the giver is reported 150 down, the receiver 150 up — real earnings unchanged' as check,
+       (select reported = -150 and earned = 0 and help_out = 150 from finance_report_months()
+         where member_name = 'Boss' and period = '2026-11-01')
+       and (select reported = 150 and earned = 0 and help_in = 150 from finance_report_months()
+         where member_name = 'Cy' and period = '2026-11-01') as expect_true;
+select 'others'' months are reported as they earned' as check,
+       (select reported = 300 and earned = 300 from finance_report_months()
+         where member_name = 'Ana' and period = '2026-11-01') as expect_true;
+select 'the team''s months don''t move — the money never left the team' as check,
+       (select count(*) from (select * from finance_month_totals() except select * from before_months) d) = 0 as expect_true;
+select 'nor does the wallet' as check,
+       (select balance from finance_wallet()) = (select balance from before_wallet) as expect_true;
+select 'member totals carry the help beside the real figures' as check,
+       (select net = 0 and help_out = 150 and help_in = 0 from finance_member_totals() where member_name = 'Boss')
+       and (select net = 0 and help_in = 150 from finance_member_totals() where member_name = 'Cy') as expect_true;
+
+-- Another member, Dee, with no part in it: everyone's reported figure, nothing behind it.
+reset role;
+update member set active = true where id = '00000000-0000-0000-0000-0000000000b4';
+set role authenticated;
+set test.uid = '00000000-0000-0000-0000-0000000000b4';
+select 'another member sees every member''s reported earnings' as check,
+       (select count(distinct member_name) from finance_report_months()) = 4
+       and (select reported from finance_report_months() where member_name = 'Cy' and period = '2026-11-01') = 150 as expect_true;
+select 'but not the real earnings or the help behind anyone else''s' as check,
+       not exists (select 1 from finance_report_months()
+                    where earned is not null or help_in is not null or help_out is not null) as expect_true;
+select 'nor the help itself' as check, (select count(*) from finance_help) = 0 as expect_true;
+do $$
+begin
+  perform finance_save_help(null, '2026-11-04', '00000000-0000-0000-0000-0000000000a0',
+    '00000000-0000-0000-0000-0000000000b3', 10, null);
+  raise exception 'FAIL: a member recorded help';
+exception
+  when insufficient_privilege then raise notice 'PASS: only an admin records help';
+end $$;
+do $$
+begin
+  insert into finance_help (from_member_name, to_member_name, amount) values ('x', 'y', 1);
+  raise exception 'FAIL: a member inserted help past the function';
+exception
+  when insufficient_privilege then raise notice 'PASS: nor inserts it past the function';
+end $$;
+reset role;
+
+-- The receiver: their own real figure and their help, others' reported only.
+set role authenticated;
+set test.uid = '00000000-0000-0000-0000-0000000000b3';
+select 'the receiver sees what lies behind their own figure' as check,
+       (select earned = 0 and help_in = 150 and reported = 150 from finance_report_months()
+         where member_id = auth.uid() and period = '2026-11-01') as expect_true;
+select 'and only the reported figure of anyone else' as check,
+       (select reported = -150 and earned is null and help_out is null from finance_report_months()
+         where member_name = 'Boss' and period = '2026-11-01') as expect_true;
+select 'they read the help they got' as check,
+       (select count(*) from finance_help) = 1
+       and (select to_member_id from finance_help) = auth.uid() as expect_true;
+reset role;
+
+set role authenticated;
+set test.uid = '00000000-0000-0000-0000-0000000000a0';
+delete from finance_help;
+select 'removing the help puts reported back to real' as check,
+       not exists (select 1 from finance_report_months() where reported <> earned) as expect_true;
+reset role;
+
+\echo ''
+\echo '=== 11. screenshots: admins only, file and row ==='
+select 'the bucket is there: private, 10 MB a file, images only' as check,
+       (select not public and file_size_limit = 10485760
+               and allowed_mime_types = array['image/png', 'image/jpeg', 'image/webp', 'image/gif']
+          from storage.buckets where id = 'finance-screenshots') as expect_true;
+
+set role authenticated;
+set test.uid = '00000000-0000-0000-0000-0000000000a0';
+select finance_save_transaction(null, '2026-11-03', 'out', 25, false, 'Screenshot proof',
+  array['00000000-0000-0000-0000-0000000000a0']::uuid[]) as shot_tx \gset
+insert into storage.objects (bucket_id, name) values ('finance-screenshots', :'shot_tx' || '/one.png');
+insert into finance_screenshot (transaction_id, path, content_type, size_bytes)
+values (:'shot_tx', :'shot_tx' || '/one.png', 'image/png', 1000);
+select 'an admin keeps a screenshot: the file and its row' as check,
+       (select count(*) from storage.objects where bucket_id = 'finance-screenshots') = 1
+       and (select count(*) from finance_screenshot) = 1 as expect_true;
+do $$
+begin
+  insert into finance_screenshot (transaction_id, path, content_type, size_bytes)
+  select id, gen_random_uuid() || '/two.png', 'image/png', 1000 from finance_transaction where reason = 'Screenshot proof';
+  raise exception 'FAIL: a screenshot row pointed outside its transaction''s folder';
+exception
+  when check_violation then raise notice 'PASS: a screenshot lives in its transaction''s folder';
+end $$;
+do $$
+begin
+  insert into finance_screenshot (transaction_id, path, content_type, size_bytes)
+  select id, id || '/two.pdf', 'application/pdf', 1000 from finance_transaction where reason = 'Screenshot proof';
+  raise exception 'FAIL: a PDF was kept as a screenshot';
+exception
+  when check_violation then raise notice 'PASS: screenshots are images';
+end $$;
+do $$
+begin
+  insert into finance_screenshot (transaction_id, path, content_type, size_bytes)
+  select id, id || '/two.png', 'image/png', 10485761 from finance_transaction where reason = 'Screenshot proof';
+  raise exception 'FAIL: a screenshot over 10 MB was kept';
+exception
+  when check_violation then raise notice 'PASS: 10 MB at most';
+end $$;
+do $$
+begin
+  insert into storage.objects (bucket_id, name) values ('someone-else', 'x.png');
+  raise exception 'FAIL: the screenshot policies opened another bucket';
+exception
+  when insufficient_privilege then raise notice 'PASS: the policies reach this bucket only';
+end $$;
+reset role;
+
+set role authenticated;
+set test.uid = '00000000-0000-0000-0000-0000000000b3';
+select 'a member sees no screenshot row' as check, (select count(*) from finance_screenshot) = 0 as expect_true;
+select 'nor any file' as check, (select count(*) from storage.objects) = 0 as expect_true;
+do $$
+begin
+  insert into storage.objects (bucket_id, name) values ('finance-screenshots', 'x/y.png');
+  raise exception 'FAIL: a member uploaded a screenshot';
+exception
+  when insufficient_privilege then raise notice 'PASS: only an admin uploads';
+end $$;
+do $$
+begin
+  insert into finance_screenshot (transaction_id, path, content_type, size_bytes)
+  values (gen_random_uuid(), 'x/y.png', 'image/png', 1);
+  raise exception 'FAIL: a member recorded a screenshot';
+exception
+  when insufficient_privilege then raise notice 'PASS: nor records one';
+end $$;
+update storage.objects set name = 'moved.png';
+delete from storage.objects;
+reset role;
+select 'a member moves and removes nothing' as check,
+       (select count(*) from storage.objects where name = :'shot_tx' || '/one.png') = 1 as expect_true;
+
+set role authenticated;
+set test.uid = '00000000-0000-0000-0000-0000000000a0';
+delete from finance_transaction where id = :'shot_tx';
+select 'removing the transaction removes its screenshot rows' as check,
+       (select count(*) from finance_screenshot) = 0 as expect_true;
+delete from storage.objects where bucket_id = 'finance-screenshots';
+select 'and an admin can remove the files' as check,
+       (select count(*) from storage.objects) = 0 as expect_true;
 reset role;

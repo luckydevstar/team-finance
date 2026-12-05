@@ -12,9 +12,9 @@ import { shareOf, TransactionsTable, type Focus } from "@/components/transaction
 import { Balance } from "@/components/wallet";
 import { money } from "@/lib/money";
 import { currentMonth, monthKey, monthLabel, monthOf, monthRange, monthSpan, type Month } from "@/lib/month";
-import type { Member, Transaction, Wallet } from "@/lib/types";
+import { helpRow, helpSign, type Help, type Member, type Transaction, type Wallet } from "@/lib/types";
 
-type Kind = "all" | "in" | "out" | "fee" | "transfer";
+type Kind = "all" | "in" | "out" | "fee" | "transfer" | "help";
 
 type Props = {
   canWrite: boolean;
@@ -26,6 +26,8 @@ type Props = {
   member: string | null;
   /** An admin's: the wallet as it stood at the month's end, or null until it's set. */
   wallet: Wallet | null;
+  /** Help between teammates this month — all of it for an admin, a member's own for them. */
+  help: Help[];
 };
 
 function Figure({ label, value, note, icon, tint, ink }: { label: string; value: ReactNode; note?: ReactNode; icon: ReactNode; tint: string; ink: string }) {
@@ -58,7 +60,7 @@ function Figure({ label, value, note, icon, tint, ink }: { label: string; value:
  * type, member and text; narrowed to one member, the figures and amounts are
  * their share — the wallet stays the whole team's.
  */
-export function TransactionsView({ canWrite, month, setupError, members, transactions, member, wallet }: Props) {
+export function TransactionsView({ canWrite, month, setupError, members, transactions, member, wallet, help }: Props) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -69,14 +71,17 @@ export function TransactionsView({ canWrite, month, setupError, members, transac
   // account can still be looked up by name.
   const memberOptions = useMemo(() => {
     const options = new Map<string, string>(members.map((m) => [m.id, m.name]));
-    for (const t of transactions) {
-      for (const s of t.shares) {
-        const key = s.member_id ?? `name:${s.member_name}`;
-        if (!options.has(key)) options.set(key, s.member_id ? s.member_name : `${s.member_name} (removed)`);
-      }
+    const add = (id: string | null, name: string) => {
+      const key = id ?? `name:${name}`;
+      if (!options.has(key)) options.set(key, id ? name : `${name} (removed)`);
+    };
+    for (const t of transactions) for (const s of t.shares) add(s.member_id, s.member_name);
+    for (const h of help) {
+      add(h.from_member_id, h.from_member_name);
+      add(h.to_member_id, h.to_member_name);
     }
     return [...options].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label));
-  }, [members, transactions]);
+  }, [members, transactions, help]);
 
   const focus: Focus = member
     ? member.startsWith("name:")
@@ -91,18 +96,27 @@ export function TransactionsView({ canWrite, month, setupError, members, transac
     router.push(`${pathname}?${next.toString()}`);
   };
 
-  // The member's part of the month, or the whole month.
-  const mine = useMemo(
-    () => (focus ? transactions.filter((t) => shareOf(t, focus)) : transactions),
+  // The member's part of the month, or the whole month: transactions, then
+  // help between teammates among them — newest first, as the table lists them.
+  const mine = useMemo(() => {
+    const own = focus ? transactions.filter((t) => shareOf(t, focus)) : transactions;
+    const helps = (focus ? help.filter((h) => helpSign(h, focus) !== 0) : help).map(helpRow);
+    return [...own, ...helps].sort(
+      (a, b) => b.occurred_on.localeCompare(a.occurred_on) || b.created_at.localeCompare(a.created_at),
+    );
     // focus is derived from `member` each render; its identity changes, its meaning doesn't.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [transactions, member],
-  );
+  }, [transactions, help, member]);
+
+  // A member's own page: help amounts shown from their side.
+  const perspective = !canWrite && members[0] ? { id: members[0].id, name: members[0].name } : null;
 
   /** The month's figures — the same rule as the dashboard: base fees and transfers aside, net is in minus out. */
   const totals = useMemo(() => {
     const t = { in: 0, out: 0, fee: 0, transferIn: 0, transferOut: 0 };
     for (const tx of mine) {
+      // Help moves no money: none of these figures count it.
+      if (tx.help) continue;
       const amount = focus ? (shareOf(tx, focus)?.amount ?? 0) : tx.amount;
       if (tx.base_fee) t.fee += amount;
       else if (tx.transfer) t[tx.direction === "in" ? "transferIn" : "transferOut"] += amount;
@@ -121,6 +135,17 @@ export function TransactionsView({ canWrite, month, setupError, members, transac
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
     return mine.filter((t) => {
+      if (t.help) {
+        if (kind !== "all" && kind !== "help") return false;
+        if (!q) return true;
+        return (
+          (t.reason ?? "").toLowerCase().includes(q) ||
+          t.help.from_member_name.toLowerCase().includes(q) ||
+          t.help.to_member_name.toLowerCase().includes(q) ||
+          (t.created_by_name ?? "").toLowerCase().includes(q)
+        );
+      }
+      if (kind === "help") return false;
       const counted = !t.base_fee && !t.transfer;
       if (kind === "in" && (t.direction !== "in" || !counted)) return false;
       if (kind === "out" && (t.direction !== "out" || !counted)) return false;
@@ -222,7 +247,7 @@ export function TransactionsView({ canWrite, month, setupError, members, transac
                   ? "Set its starting balance on the dashboard"
                   : !walletStarted
                     ? `Starts in ${monthLabel(monthOf(wallet.starts_on))}`
-                    : "Every transaction counts — base fees and transfers too"
+                    : "Every transaction counts — transfers too, base fees don't"
               }
               icon={<WalletOutlined />}
               tint="#f1f5f9"
@@ -255,6 +280,7 @@ export function TransactionsView({ canWrite, month, setupError, members, transac
               { value: "out", label: "Out" },
               { value: "fee", label: "Base fees" },
               { value: "transfer", label: "Transfers" },
+              { value: "help", label: "Help" },
             ]}
           />
           <Select
@@ -282,6 +308,7 @@ export function TransactionsView({ canWrite, month, setupError, members, transac
           canWrite={canWrite}
           showWallet={canWrite}
           focus={focus}
+          perspective={perspective}
           empty={mine.length ? "Nothing matches these filters." : `No transactions in ${monthLabel(month)}.`}
         />
       </Card>

@@ -112,8 +112,8 @@ function WalletDialog({ wallet, onClose }: { wallet: Wallet | null; onClose: (sa
           />
         </div>
         <div style={{ padding: "8px 12px", borderRadius: 10, background: "#f8fafc", fontSize: 13, color: "#475569" }}>
-          Every transaction from {day(from)} on moves it: money in adds, money out takes away — base fees and transfers
-          too. Earlier ones don&apos;t count.
+          Every transaction from {day(from)} on moves it: money in adds, money out takes away — transfers too, but not
+          base fees, which are kept out of the wallet. Earlier ones don&apos;t count.
         </div>
       </div>
     </Modal>

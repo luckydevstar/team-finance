@@ -75,9 +75,11 @@ You can host the app somewhere other than Vercel; see
 4. You should see **Success. No rows returned**. Notices such as
    `relation … does not exist, skipping` are normal.
 
-Check it worked: open **Table Editor**. You should see three tables:
-`member`, `finance_transaction` and `finance_share`. All three are empty,
-with RLS shown as enabled.
+Check it worked: open **Table Editor**. You should see six tables:
+`member`, `finance_transaction`, `finance_share`, `finance_wallet`,
+`finance_help` and `finance_screenshot`. All are empty, with RLS shown as
+enabled. Under **Storage** there's a private bucket, `finance-screenshots`,
+for the screenshots kept with transactions.
 
 The file is safe to run again; it updates what's there without losing
 data. You will re-run it whenever you update the app (see
@@ -435,7 +437,8 @@ Your data lives in Supabase. Check what your plan includes under
 own copy:
 
 - **Quick:** in **Table Editor**, open `finance_transaction`,
-  `finance_share` and `member` in turn and use **Export → CSV**.
+  `finance_share`, `finance_help`, `finance_wallet` and `member` in turn and
+  use **Export → CSV**.
 - **Complete:** with PostgreSQL's tools installed, take a full dump using
   the connection string from the **Connect** button (Session pooler) and
   your database password from step 1:
@@ -444,6 +447,10 @@ own copy:
   pg_dump "postgresql://postgres.abcdefghijkl:[YOUR-PASSWORD]@aws-0-[region].pooler.supabase.com:5432/postgres" \
     --schema=public --file=team-finance-backup.sql
   ```
+
+- **Screenshots** are files in Storage, not rows, so neither of the above
+  includes them. To keep a copy, use **Screenshots** in the app: pick a wide
+  enough period and it downloads them all as one zip.
 
 ---
 
@@ -460,6 +467,7 @@ own copy:
 | **"There's already an account with that email"** when adding a member | That email already has a sign-in, e.g. created by hand under Authentication → Users | Either delete it under **Authentication → Users** and add the person again from the Members page, or make the existing sign-in a member in SQL (see below). |
 | **"No account with that email"** from `finance_make_admin` | Step 4a wasn't done, or the email differs | Create the user first; check the spelling. |
 | **"permission denied for table …"** or **"… function …"** | The database is from an older version of `schema.sql` | Run the current `schema.sql` again (step 2). |
+| **"Screenshots aren't set up in the database yet"** | The database is from before screenshots | Run the current `schema.sql` again (step 2). It creates the table and the `finance-screenshots` bucket. |
 | You sign in and get sent straight back to the sign-in page | The URL or key in the environment variables is wrong, or from another project | Check the three values from step 5, then redeploy (Vercel) or restart (`npm run dev`). |
 | The site worked, then everything fails after a quiet week | Free Supabase projects pause after a period without use | Open the project in the Supabase dashboard and click **Restore**. |
 | A Vercel build fails | Usually a missing environment variable or a typo in one | Check step 7.4, then **Redeploy**. The build log names the problem. |

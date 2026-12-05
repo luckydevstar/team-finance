@@ -29,6 +29,12 @@ type Props = {
 };
 
 /** Internal transfers: in less out, never counted anywhere else. */
+/** What a member really earned over every month: before base fees, minus their base fees. */
+const realTotal = (r: MemberTotals) => r.net - r.base_fee;
+
+/** What the report shows for them: the real total, plus help got, less help given. */
+const reportedTotal = (r: MemberTotals) => realTotal(r) + r.help_in - r.help_out;
+
 const transfersColumn = <T extends Totals>() => ({
   title: (
     <Tooltip title="Internal transfers, in less out — not counted in In, Out, Net or anyone's earnings; hover for both">
@@ -114,6 +120,8 @@ export function Dashboard({ canWrite, setupError, members, months, memberTotals,
           transfer_in: 0,
           transfer_out: 0,
           net: 0,
+          help_in: 0,
+          help_out: 0,
         },
     );
     const former = memberTotals.filter((r) => !r.member_id || !memberIds.has(r.member_id));
@@ -219,7 +227,7 @@ export function Dashboard({ canWrite, setupError, members, months, memberTotals,
           size="middle"
           dataSource={memberRows}
           pagination={false}
-          scroll={{ x: 720 }}
+          scroll={{ x: 1000 }}
           onRow={(r) => ({
             onClick: () =>
               router.push(
@@ -227,6 +235,36 @@ export function Dashboard({ canWrite, setupError, members, months, memberTotals,
               ),
             style: { cursor: "pointer" },
           })}
+          summary={(rows) => {
+            // The team: every member's row added up. Help nets to nothing across the team,
+            // so the real and reported totals agree here; they differ member by member.
+            if (rows.length < 2) return null;
+            const sum = (f: (r: MemberTotals) => number) => rows.reduce((total, r) => total + f(r), 0);
+            return (
+              <Table.Summary.Row style={{ background: "#f8fafc", fontWeight: 600 }}>
+                <Table.Summary.Cell index={0}>Team total</Table.Summary.Cell>
+                <Table.Summary.Cell index={1} align="right">
+                  <Signed value={sum((r) => r.net)} />
+                </Table.Summary.Cell>
+                <Table.Summary.Cell index={2} align="right">
+                  <Plain value={sum((r) => r.base_fee)} />
+                </Table.Summary.Cell>
+                <Table.Summary.Cell index={3} align="right">
+                  <Signed value={sum(realTotal)} strong />
+                </Table.Summary.Cell>
+                <Table.Summary.Cell index={4} align="right">
+                  <Signed value={sum((r) => r.help_in - r.help_out)} />
+                </Table.Summary.Cell>
+                <Table.Summary.Cell index={5} align="right">
+                  <Signed value={sum(reportedTotal)} strong />
+                </Table.Summary.Cell>
+                <Table.Summary.Cell index={6} align="right">
+                  <Transfers in={sum((r) => r.transfer_in)} out={sum((r) => r.transfer_out)} />
+                </Table.Summary.Cell>
+                <Table.Summary.Cell index={7} />
+              </Table.Summary.Row>
+            );
+          }}
           locale={{
             emptyText: (
               <Empty
@@ -245,7 +283,7 @@ export function Dashboard({ canWrite, setupError, members, months, memberTotals,
             },
             {
               title: (
-                <Tooltip title="In minus out — base fees not taken off, transfers not counted">
+                <Tooltip title="In minus out over every month — the balance carried over from the old system included, base fees not taken off, transfers not counted">
                   <span>Before base fees</span>
                 </Tooltip>
               ),
@@ -255,21 +293,53 @@ export function Dashboard({ canWrite, setupError, members, months, memberTotals,
               render: (_: unknown, r: MemberTotals) => <Signed value={r.net} />,
             },
             {
-              title: (
-                <Tooltip title="In minus out, then minus their base fees — transfers not counted">
-                  <span>After base fees</span>
-                </Tooltip>
-              ),
-              key: "after",
+              title: "Base fees",
+              key: "fees",
               align: "right" as const,
-              sorter: (a: MemberTotals, b: MemberTotals) => a.net - a.base_fee - (b.net - b.base_fee),
-              render: (_: unknown, r: MemberTotals) => (
-                <Tooltip title={r.base_fee ? `${money(r.base_fee)} in base fees taken off` : "No base fees"}>
-                  <span>
-                    <Signed value={r.net - r.base_fee} strong />
-                  </span>
+              sorter: (a: MemberTotals, b: MemberTotals) => a.base_fee - b.base_fee,
+              render: (_: unknown, r: MemberTotals) => <Plain value={r.base_fee} />,
+            },
+            {
+              title: (
+                <Tooltip title="What they really earned: before base fees, minus their base fees">
+                  <span>Real total</span>
                 </Tooltip>
               ),
+              key: "real",
+              align: "right" as const,
+              sorter: (a: MemberTotals, b: MemberTotals) => realTotal(a) - realTotal(b),
+              render: (_: unknown, r: MemberTotals) => <Signed value={realTotal(r)} strong />,
+            },
+            {
+              title: (
+                <Tooltip title="Help between teammates: got minus given. It moves the reported total only — the money, the wallet and the real total stay as they are">
+                  <span>Help</span>
+                </Tooltip>
+              ),
+              key: "help",
+              align: "right" as const,
+              sorter: (a: MemberTotals, b: MemberTotals) => a.help_in - a.help_out - (b.help_in - b.help_out),
+              render: (_: unknown, r: MemberTotals) =>
+                r.help_in || r.help_out ? (
+                  <Tooltip title={`Got ${money(r.help_in)} · gave ${money(r.help_out)}`}>
+                    <span>
+                      <Signed value={r.help_in - r.help_out} />
+                    </span>
+                  </Tooltip>
+                ) : (
+                  <Typography.Text type="secondary">—</Typography.Text>
+                ),
+            },
+            {
+              title: (
+                <Tooltip title="What the report shows: the real total, plus help got, less help given">
+                  <span>Reported total</span>
+                </Tooltip>
+              ),
+              key: "reported",
+              align: "right" as const,
+              sorter: (a: MemberTotals, b: MemberTotals) => reportedTotal(a) - reportedTotal(b),
+              render: (_: unknown, r: MemberTotals) => <Signed value={reportedTotal(r)} strong />,
             },
             transfersColumn<MemberTotals>(),
             { title: "", key: "go", width: 40, render: () => <RightOutlined style={{ color: "#cbd5e1" }} /> },

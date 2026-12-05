@@ -3,10 +3,14 @@
 import { InfoCircleOutlined } from "@ant-design/icons";
 import { App, Button, Checkbox, DatePicker, InputNumber, Input, Modal, Segmented, Select, Space, Tooltip, Typography } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { saveTransaction } from "@/app/actions";
+import { removeScreenshots, transactionScreenshots } from "@/app/screenshot-actions";
+import { ScreenshotPicker, type PickedShot } from "@/components/screenshot-picker";
 import { money, splitEvenly } from "@/lib/money";
+import { uploadScreenshots } from "@/lib/screenshot-upload";
+import { screenshotBase, screenshotNames, type ScreenshotView } from "@/lib/screenshots";
 import type { Direction, Member, Transaction } from "@/lib/types";
 
 type Draft = {
@@ -79,6 +83,12 @@ function KindOption({
  * why. Several members split the amount equally — the preview shows each
  * share before saving, to the cent. A base fee or an internal transfer is
  * marked here — one or the other — and kept out of monthly earnings.
+ *
+ * Screenshots go with it, as proof for the report: pasted, uploaded or
+ * dropped in, several at once, named after the reason. Nothing reaches
+ * Storage until Save. Save writes the transaction first, then removes and
+ * uploads screenshots. If a screenshot step fails, the transaction is kept,
+ * the dialog stays open on it, and Save again retries what's left.
  */
 export function TransactionDialog({
   open,
@@ -95,6 +105,66 @@ export function TransactionDialog({
   const [draft, setDraft] = useState(initial);
   const [saving, setSaving] = useState(false);
   const patch = (next: Partial<Draft>) => setDraft((d) => ({ ...d, ...next }));
+
+  // Kept with the transaction (null while loading), added here, and marked to go.
+  const [kept, setKept] = useState<ScreenshotView[] | null>(initial.id ? null : []);
+  const [added, setAdded] = useState<Array<Extract<PickedShot, { kind: "new" }>>>([]);
+  const [removing, setRemoving] = useState<string[]>([]);
+  // Saved at least once while open: closing must refresh the page even on Cancel.
+  const [savedOnce, setSavedOnce] = useState(false);
+
+  const loadKept = (id: string) =>
+    transactionScreenshots(id).then((result) => {
+      if (result.ok) setKept(result.screenshots);
+      else {
+        setKept([]);
+        message.error(result.error);
+      }
+    });
+
+  useEffect(() => {
+    if (initial.id) void loadKept(initial.id);
+    // Once, for the transaction the dialog opened on.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // The previews of files not yet saved are object URLs: let them go with the dialog.
+  const addedRef = useRef(added);
+  useEffect(() => {
+    addedRef.current = added;
+  });
+  useEffect(() => () => addedRef.current.forEach((s) => URL.revokeObjectURL(s.url)), []);
+
+  const shots: PickedShot[] = [
+    ...(kept ?? [])
+      .filter((s) => !removing.includes(s.id))
+      .map((s) => ({ kind: "saved" as const, id: s.id, url: s.url, type: s.type, size: s.size })),
+    ...added,
+  ];
+  const shotNames = screenshotNames(
+    shots.map((s) => ({ base: screenshotBase(draft.reason, draft.date.format("YYYY-MM-DD")), type: s.type })),
+  );
+
+  const addShots = (files: File[]) =>
+    setAdded((current) => [
+      ...current,
+      ...files.map((file) => ({
+        kind: "new" as const,
+        key: crypto.randomUUID(),
+        file,
+        url: URL.createObjectURL(file),
+        type: file.type,
+        size: file.size,
+      })),
+    ]);
+
+  const removeShot = (shot: PickedShot) => {
+    if (shot.kind === "saved") setRemoving((ids) => [...ids, shot.id]);
+    else {
+      URL.revokeObjectURL(shot.url);
+      setAdded((current) => current.filter((s) => s.key !== shot.key));
+    }
+  };
 
   const nameOf = new Map(members.map((m) => [m.id, m.name]));
   const shares = splitEvenly(draft.amount ?? 0, draft.members.length);
@@ -117,9 +187,43 @@ export function TransactionDialog({
       reason: draft.reason,
       members: draft.members,
     });
+    if (!result.ok) {
+      setSaving(false);
+      return void message.error(result.error);
+    }
+    const id = result.id;
+    const wasNew = !draft.id;
+    // From here on it exists: saving again updates it rather than adding another.
+    if (wasNew) patch({ id });
+    setSavedOnce(true);
+
+    const problems: string[] = [];
+    if (removing.length) {
+      const removed = await removeScreenshots(id, removing);
+      if (removed.ok) {
+        setKept((current) => (current ?? []).filter((s) => !removing.includes(s.id)));
+        setRemoving([]);
+      } else problems.push(removed.error);
+    }
+    if (added.length) {
+      const sent = await uploadScreenshots(id, added.map((s) => s.file));
+      const left = added.filter((s, i) => {
+        if (sent.done[i]) URL.revokeObjectURL(s.url);
+        return !sent.done[i];
+      });
+      setAdded(left);
+      if (sent.error) problems.push(sent.error);
+      if (left.length < added.length && problems.length) await loadKept(id);
+    }
     setSaving(false);
-    if (!result.ok) return void message.error(result.error);
-    message.success(draft.id ? "Transaction updated." : "Transaction added.");
+
+    if (problems.length) {
+      return void message.error(
+        `${wasNew ? "Transaction added" : "Transaction updated"}, but the screenshots didn't all save: ${problems[0]} Press Save again to retry.`,
+        8,
+      );
+    }
+    message.success(wasNew ? "Transaction added." : "Transaction updated.");
     onClose(true);
   };
 
@@ -134,12 +238,12 @@ export function TransactionDialog({
     <Modal
       title={draft.id ? "Edit transaction" : "Add transaction"}
       open={open}
-      onCancel={() => onClose(false)}
-      width={560}
+      onCancel={() => onClose(savedOnce)}
+      width={600}
       destroyOnHidden
       footer={
         <Space>
-          <Button onClick={() => onClose(false)}>Cancel</Button>
+          <Button onClick={() => onClose(savedOnce)}>{savedOnce ? "Close" : "Cancel"}</Button>
           <Tooltip title="Ctrl + Enter">
             <Button type="primary" loading={saving} onClick={save}>
               {draft.id ? "Save changes" : "Add transaction"}
@@ -292,6 +396,15 @@ export function TransactionDialog({
             maxLength={2000}
           />
         </div>
+
+        <ScreenshotPicker
+          shots={shots}
+          names={shotNames}
+          loading={kept === null}
+          disabled={saving}
+          onAdd={addShots}
+          onRemove={removeShot}
+        />
       </div>
     </Modal>
   );
