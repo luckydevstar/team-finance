@@ -2,7 +2,7 @@ import { Suspense } from "react";
 
 import { LoginCard } from "./login-card";
 
-export const metadata = { title: "Sign in · Team Finance" };
+export const metadata = { title: "Sign in" };
 
 export default function LoginPage() {
   // LoginForm reads `next` through useSearchParams, which opts its subtree
