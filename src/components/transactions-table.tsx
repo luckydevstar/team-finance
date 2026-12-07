@@ -198,7 +198,7 @@ export function TransactionsTable({
               t.help ? (
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                   <MemberName name={t.help.from_member_name} removed={!t.help.from_member_id} />
-                  <SwapRightOutlined style={{ color: "#94a3b8" }} aria-label="helped" />
+                  <SwapRightOutlined style={{ color: "var(--tw-faint)" }} aria-label="helped" />
                   <MemberName name={t.help.to_member_name} removed={!t.help.to_member_id} />
                 </span>
               ) : t.shares.length === 1 ? (
@@ -227,7 +227,7 @@ export function TransactionsTable({
                   <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
                     <span style={{ display: "inline-flex" }}>
                       {t.shares.slice(0, 5).map((s, i) => (
-                        <span key={s.id} style={{ marginLeft: i ? -6 : 0, borderRadius: 999, boxShadow: "0 0 0 2px #fff" }}>
+                        <span key={s.id} style={{ marginLeft: i ? -6 : 0, borderRadius: 999, background: "var(--tw-surface)", boxShadow: "0 0 0 2px var(--tw-surface)" }}>
                           <MemberAvatar name={s.member_name} removed={!s.member_id} />
                         </span>
                       ))}
@@ -265,7 +265,7 @@ export function TransactionsTable({
                           icon={<PictureOutlined />}
                           loading={opening === t.id}
                           onClick={() => showScreenshots(t)}
-                          style={{ color: "#4f46e5", paddingInline: 4 }}
+                          style={{ color: "var(--tw-accent)", paddingInline: 4 }}
                         >
                           {t.screenshots}
                         </Button>

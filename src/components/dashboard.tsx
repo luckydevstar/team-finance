@@ -206,7 +206,7 @@ export function Dashboard({ canWrite, setupError, members, months, memberTotals,
               render: (v: number) => <span className="tw-num">{v}</span>,
             },
             ...figureColumns<MonthTotals>(),
-            { title: "", key: "go", width: 40, render: () => <RightOutlined style={{ color: "#cbd5e1" }} /> },
+            { title: "", key: "go", width: 40, render: () => <RightOutlined style={{ color: "var(--tw-faint)" }} /> },
           ]}
         />
       </Card>
@@ -241,7 +241,7 @@ export function Dashboard({ canWrite, setupError, members, months, memberTotals,
             if (rows.length < 2) return null;
             const sum = (f: (r: MemberTotals) => number) => rows.reduce((total, r) => total + f(r), 0);
             return (
-              <Table.Summary.Row style={{ background: "#f8fafc", fontWeight: 600 }}>
+              <Table.Summary.Row style={{ background: "var(--tw-elevated)", fontWeight: 600 }}>
                 <Table.Summary.Cell index={0}>Team total</Table.Summary.Cell>
                 <Table.Summary.Cell index={1} align="right">
                   <Signed value={sum((r) => r.net)} />
@@ -342,7 +342,7 @@ export function Dashboard({ canWrite, setupError, members, months, memberTotals,
               render: (_: unknown, r: MemberTotals) => <Signed value={reportedTotal(r)} strong />,
             },
             transfersColumn<MemberTotals>(),
-            { title: "", key: "go", width: 40, render: () => <RightOutlined style={{ color: "#cbd5e1" }} /> },
+            { title: "", key: "go", width: 40, render: () => <RightOutlined style={{ color: "var(--tw-faint)" }} /> },
           ]}
         />
       </Card>

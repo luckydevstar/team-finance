@@ -34,7 +34,7 @@ const ROLE_HELP: Record<Role, string> = {
 const label = (text: string, required = false) => (
   <Typography.Text type="secondary" style={{ fontSize: 12, fontWeight: 500, display: "block", marginBottom: 4 }}>
     {text}
-    {required && <span style={{ color: "#dc2626" }}> *</span>}
+    {required && <span style={{ color: "var(--tw-danger)" }}> *</span>}
   </Typography.Text>
 );
 
@@ -294,11 +294,11 @@ export function MembersView({
               width: 130,
               render: (_, m) =>
                 m.role === "admin" ? (
-                  <Tag bordered={false} color="purple" icon={<SafetyOutlined />}>
+                  <Tag variant="filled" color="purple" icon={<SafetyOutlined />}>
                     Admin
                   </Tag>
                 ) : (
-                  <Tag bordered={false}>Member</Tag>
+                  <Tag variant="filled">Member</Tag>
                 ),
             },
             {
@@ -307,11 +307,11 @@ export function MembersView({
               width: 130,
               render: (_, m) =>
                 m.active ? (
-                  <Tag bordered={false} color="green">
+                  <Tag variant="filled" color="green">
                     Active
                   </Tag>
                 ) : (
-                  <Tag bordered={false}>Deactivated</Tag>
+                  <Tag variant="filled">Deactivated</Tag>
                 ),
             },
             {

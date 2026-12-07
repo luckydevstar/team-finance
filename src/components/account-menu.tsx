@@ -106,9 +106,9 @@ export function AccountMenu({ name, email }: { name: string; email: string }) {
               key: "who",
               disabled: true,
               label: (
-                <div style={{ lineHeight: 1.35, padding: "2px 0", color: "#0f172a" }}>
+                <div style={{ lineHeight: 1.35, padding: "2px 0", color: "var(--tw-ink)" }}>
                   <div style={{ fontWeight: 600 }}>{name}</div>
-                  <div style={{ fontSize: 12, color: "#64748b" }}>{email}</div>
+                  <div style={{ fontSize: 12, color: "var(--tw-muted)" }}>{email}</div>
                 </div>
               ),
             },

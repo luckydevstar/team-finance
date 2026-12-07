@@ -66,13 +66,13 @@ function KindOption({
         alignItems: "flex-start",
         padding: "10px 12px",
         borderRadius: 10,
-        border: `1px solid ${checked ? edge : "#e2e8f0"}`,
-        background: checked ? tint : "#fff",
+        border: `1px solid ${checked ? edge : "var(--tw-line-strong)"}`,
+        background: checked ? tint : "var(--tw-surface)",
       }}
     >
       <Checkbox checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} style={{ marginTop: 1 }}>
         <span style={{ fontWeight: 500 }}>{title}</span>
-        <div style={{ fontSize: 12, color: "#64748b" }}>{note}</div>
+        <div style={{ fontSize: 12, color: "var(--tw-muted)" }}>{note}</div>
       </Checkbox>
     </div>
   );
@@ -230,7 +230,7 @@ export function TransactionDialog({
   const label = (text: string, required = false) => (
     <Typography.Text type="secondary" style={{ fontSize: 12, fontWeight: 500, display: "block", marginBottom: 4 }}>
       {text}
-      {required && <span style={{ color: "#dc2626" }}> *</span>}
+      {required && <span style={{ color: "var(--tw-danger)" }}> *</span>}
     </Typography.Text>
   );
 
@@ -264,8 +264,8 @@ export function TransactionDialog({
           // A base fee is always money out, so switching to "in" unmarks it.
           onChange={(direction) => patch(direction === "in" ? { direction, baseFee: false } : { direction })}
           options={[
-            { value: "in", label: <span style={{ color: draft.direction === "in" ? "#16a34a" : undefined }}>Money in</span> },
-            { value: "out", label: <span style={{ color: draft.direction === "out" ? "#dc2626" : undefined }}>Money out</span> },
+            { value: "in", label: <span style={{ color: draft.direction === "in" ? "var(--tw-in)" : undefined }}>Money in</span> },
+            { value: "out", label: <span style={{ color: draft.direction === "out" ? "var(--tw-out)" : undefined }}>Money out</span> },
           ]}
         />
 
@@ -327,9 +327,9 @@ export function TransactionDialog({
               marginTop: 8,
               padding: "8px 12px",
               borderRadius: 10,
-              background: "#f8fafc",
+              background: "var(--tw-elevated)",
               fontSize: 13,
-              color: "#475569",
+              color: "var(--tw-text)",
             }}
           >
             {!draft.members.length ? (
@@ -348,7 +348,7 @@ export function TransactionDialog({
                     — <b>{money(shares[shares.length - 1])}</b> each
                     {uneven && (
                       <Tooltip title="Cents don't always divide evenly: the first members get one cent more, so the shares add up to the whole.">
-                        <span style={{ color: "#94a3b8" }}>
+                        <span style={{ color: "var(--tw-faint)" }}>
                           {" "}
                           (+1¢ for {shares.filter((s) => s > shares[shares.length - 1]).length}) <InfoCircleOutlined />
                         </span>
@@ -373,16 +373,16 @@ export function TransactionDialog({
                 ? "Only money out can be a base fee."
                 : "A special fee: not counted in monthly in, out or net — taken off only in “after base fees”."
             }
-            edge="#fcd34d"
-            tint="#fffbeb"
+            edge="rgba(245, 158, 11, 0.45)"
+            tint="rgba(245, 158, 11, 0.1)"
           />
           <KindOption
             checked={draft.transfer}
             onChange={(transfer) => patch(transfer ? { transfer, baseFee: false } : { transfer })}
             title="Internal transfer"
             note="Money moved within the team: not counted in monthly in, out or net, or in anyone's earnings — shown on its own."
-            edge="#67e8f9"
-            tint="#ecfeff"
+            edge="rgba(6, 182, 212, 0.45)"
+            tint="rgba(6, 182, 212, 0.1)"
           />
         </div>
 

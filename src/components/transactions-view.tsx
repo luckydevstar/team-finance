@@ -204,8 +204,8 @@ export function TransactionsView({ canWrite, month, setupError, members, transac
             value={money(totals.in)}
             note={totals.transferIn ? `Not counted: ${money(totals.transferIn)} in transfers` : "Internal transfers not counted"}
             icon={<ArrowDownOutlined />}
-            tint="#dcfce7"
-            ink="#15803d"
+            tint="rgba(34, 197, 94, 0.16)"
+            ink="#86efac"
           />
         </Col>
         <Col {...figureSpan}>
@@ -223,8 +223,8 @@ export function TransactionsView({ canWrite, month, setupError, members, transac
                 : "Base fees and transfers not counted"
             }
             icon={<ArrowUpOutlined />}
-            tint="#fee2e2"
-            ink="#b91c1c"
+            tint="rgba(239, 68, 68, 0.16)"
+            ink="#fca5a5"
           />
         </Col>
         <Col {...figureSpan}>
@@ -233,8 +233,8 @@ export function TransactionsView({ canWrite, month, setupError, members, transac
             value={<Signed value={totals.net} />}
             note="In minus out — base fees and transfers not counted"
             icon={<SwapOutlined />}
-            tint="#eef2ff"
-            ink="#4338ca"
+            tint="rgba(99, 102, 241, 0.2)"
+            ink="#a5b4fc"
           />
         </Col>
         {canWrite && (
@@ -250,8 +250,8 @@ export function TransactionsView({ canWrite, month, setupError, members, transac
                     : "Every transaction counts — transfers too, base fees don't"
               }
               icon={<WalletOutlined />}
-              tint="#f1f5f9"
-              ink="#334155"
+              tint="rgba(148, 163, 184, 0.16)"
+              ink="#cbd5e1"
             />
           </Col>
         )}

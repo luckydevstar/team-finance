@@ -20,13 +20,14 @@ const CHART_HEIGHT = 320;
 
 /**
  * The two bars, by what they are, never by sign: real earnings in the app's
- * indigo, reported in orange — the reference palette's next slot, validated
- * as a pair (normal ΔE 39, colour-blind ΔE 31). A loss shows as a bar below
- * zero and a minus sign, not as a different colour.
+ * indigo, reported in orange — the reference palette's next slot, in its
+ * dark-surface step. Validated as a pair on the card's #111729 (normal ΔE 35,
+ * colour-blind ΔE 31, both above 3:1). A loss shows as a bar below zero and a
+ * minus sign, not as a different colour.
  */
-const REAL = "#4f46e5";
-const REPORTED = "#eb6834";
-const LOSS_TEXT = "#b91c1c";
+const REAL = "#6366f1";
+const REPORTED = "#e76624";
+const LOSS_TEXT = "var(--tw-out)";
 
 /**
  * A member's month. `real` is their money in and out, base fees and transfers
@@ -119,25 +120,25 @@ export function MemberEarnings({ month, members }: { month: Month; members: Earn
           borderRadiusApplication: "end",
         },
       },
-      // A 2px gap of the card's white between a member's two bars.
-      stroke: { show: true, width: 2, colors: ["#ffffff"] },
+      // A 2px gap of the card's surface between a member's two bars.
+      stroke: { show: true, width: 2, colors: ["#111729"] },
       dataLabels: { enabled: false },
       legend: {
         show: true,
         position: "top",
         horizontalAlign: "left",
         fontSize: "12px",
-        labels: { colors: "#475569" },
+        labels: { colors: "#c4cbdb" },
         markers: { size: 6, shape: "square", offsetX: -2 },
         itemMargin: { horizontal: 10 },
         onItemClick: { toggleDataSeries: false },
       },
-      grid: { borderColor: "#eef2f7", strokeDashArray: 3, padding: { left: 8, right: 8, top: -8, bottom: 0 } },
+      grid: { borderColor: "#1d2640", strokeDashArray: 3, padding: { left: 8, right: 8, top: -8, bottom: 0 } },
       xaxis: {
         categories: members.map((m) => (m.removed ? `${m.name} (removed)` : m.name)),
         axisBorder: { show: false },
         axisTicks: { show: false },
-        labels: { style: { colors: "#475569", fontSize: "12px" }, trim: true, hideOverlappingLabels: false },
+        labels: { style: { colors: "#c4cbdb", fontSize: "12px" }, trim: true, hideOverlappingLabels: false },
         tooltip: { enabled: false },
         crosshairs: { show: false },
       },
@@ -145,38 +146,40 @@ export function MemberEarnings({ month, members }: { month: Month; members: Earn
         min,
         max,
         tickAmount: ticks,
-        labels: { formatter: compact, style: { colors: "#94a3b8", fontSize: "11px" } },
+        labels: { formatter: compact, style: { colors: "#8f99b3", fontSize: "11px" } },
       },
       states: { active: { filter: { type: "none" } } },
       tooltip: {
         // Anywhere in a member's column, so a bar of a few dollars can still be hovered.
         intersect: false,
         shared: true,
+        theme: "dark",
+        style: { background: "#182036" },
         custom: ({ dataPointIndex }: { dataPointIndex: number }) => {
           const member = members[dataPointIndex];
           const real = reals[dataPointIndex];
           const shown = reported[dataPointIndex];
           const row = (label: string, value: string, opts: { ink?: string; strong?: boolean; swatch?: string } = {}) => `
               <div style="display:flex;justify-content:space-between;gap:16px;align-items:center">
-                <span style="color:#64748b;display:inline-flex;align-items:center;gap:6px">${
+                <span style="color:var(--tw-muted);display:inline-flex;align-items:center;gap:6px">${
                   opts.swatch ? `<span style="width:8px;height:8px;border-radius:2px;background:${opts.swatch}"></span>` : ""
                 }${escape(label)}</span>
-                <${opts.strong ? "b" : "span"} style="color:${opts.ink ?? "#0f172a"}">${escape(value)}</${opts.strong ? "b" : "span"}>
+                <${opts.strong ? "b" : "span"} style="color:${opts.ink ?? "var(--tw-ink)"}">${escape(value)}</${opts.strong ? "b" : "span"}>
               </div>`;
           const helped = member.helpIn || member.helpOut;
           return `
-            <div style="padding:10px 12px;min-width:220px;font-size:12px;line-height:1.6;color:#0f172a">
+            <div style="padding:10px 12px;min-width:220px;font-size:12px;line-height:1.6;color:var(--tw-ink)">
               <div style="font-weight:600">${escape(member.name)}</div>
-              <div style="color:#64748b;margin-bottom:6px">${escape(monthLabel(month))} · ${escape(monthSpan(month))}</div>
+              <div style="color:var(--tw-muted);margin-bottom:6px">${escape(monthLabel(month))} · ${escape(monthSpan(month))}</div>
               ${
                 real === null
-                  ? row("Real", "Theirs to see", { swatch: REAL, ink: "#94a3b8" })
+                  ? row("Real", "Theirs to see", { swatch: REAL, ink: "var(--tw-faint)" })
                   : row("Real", signedMoney(real), { swatch: REAL, strong: true, ink: real < 0 ? LOSS_TEXT : undefined }) +
                     row("In", money(member.real!.in)) +
                     row("Out", money(member.real!.out))
               }
               ${helped ? row("Help got", money(member.helpIn ?? 0)) + row("Help given", money(member.helpOut ?? 0)) : ""}
-              <div style="border-top:1px solid #eef2f7;margin-top:4px;padding-top:4px">
+              <div style="border-top:1px solid var(--tw-line-strong);margin-top:4px;padding-top:4px">
                 ${row("Reported", signedMoney(shown), { swatch: REPORTED, strong: true, ink: shown < 0 ? LOSS_TEXT : undefined })}
               </div>
             </div>`;

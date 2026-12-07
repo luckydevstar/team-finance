@@ -76,7 +76,7 @@ export function HelpDialog({
   const label = (text: string, required = false) => (
     <Typography.Text type="secondary" style={{ fontSize: 12, fontWeight: 500, display: "block", marginBottom: 4 }}>
       {text}
-      {required && <span style={{ color: "#dc2626" }}> *</span>}
+      {required && <span style={{ color: "var(--tw-danger)" }}> *</span>}
     </Typography.Text>
   );
 
@@ -121,7 +121,7 @@ export function HelpDialog({
               options={options.map((o) => ({ ...o, disabled: o.value === draft.to }))}
             />
           </div>
-          <SwapRightOutlined style={{ color: "#94a3b8", fontSize: 18, paddingBottom: 8 }} aria-hidden />
+          <SwapRightOutlined style={{ color: "var(--tw-faint)", fontSize: 18, paddingBottom: 8 }} aria-hidden />
           <div>
             {label("Who is helped", true)}
             <Select
@@ -164,7 +164,7 @@ export function HelpDialog({
           </div>
         </div>
 
-        <div style={{ padding: "8px 12px", borderRadius: 10, background: "#fff7ed", border: "1px solid #fed7aa", fontSize: 13, color: "#475569" }}>
+        <div style={{ padding: "8px 12px", borderRadius: 10, background: "rgba(249, 115, 22, 0.1)", border: "1px solid rgba(249, 115, 22, 0.32)", fontSize: 13, color: "var(--tw-text)" }}>
           {giver && receiver && draft.amount ? (
             <>
               In the report, <b>{giver}</b> shows {money(draft.amount)} less and <b>{receiver}</b> {money(draft.amount)} more.

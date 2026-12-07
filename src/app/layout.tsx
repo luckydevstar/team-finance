@@ -1,5 +1,5 @@
 import { AntdRegistry } from "@ant-design/nextjs-registry";
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 
 import { Providers } from "./providers";
@@ -12,6 +12,9 @@ export const metadata: Metadata = {
   title: { default: "Team Finance", template: "%s · Team Finance" },
   description: "Money in and out, by member and by month.",
 };
+
+// Dark throughout: the browser's own scrollbars, inputs and bar match.
+export const viewport: Viewport = { themeColor: "#0a0f1d", colorScheme: "dark" };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (

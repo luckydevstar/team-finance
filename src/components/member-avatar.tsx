@@ -4,14 +4,14 @@ import { Avatar, Tooltip } from "antd";
 
 /** Soft tints, picked by name, so the same person is the same colour everywhere. */
 const TINTS = [
-  ["#eef2ff", "#4338ca"],
-  ["#ecfdf5", "#047857"],
-  ["#fef3c7", "#b45309"],
-  ["#fce7f3", "#be185d"],
-  ["#e0f2fe", "#0369a1"],
-  ["#f3e8ff", "#7e22ce"],
-  ["#ffedd5", "#c2410c"],
-  ["#f1f5f9", "#334155"],
+  ["rgba(99, 102, 241, 0.2)", "#a5b4fc"],
+  ["rgba(16, 185, 129, 0.18)", "#6ee7b7"],
+  ["rgba(245, 158, 11, 0.18)", "#fcd34d"],
+  ["rgba(236, 72, 153, 0.18)", "#f9a8d4"],
+  ["rgba(14, 165, 233, 0.18)", "#7dd3fc"],
+  ["rgba(168, 85, 247, 0.2)", "#d8b4fe"],
+  ["rgba(249, 115, 22, 0.18)", "#fdba74"],
+  ["rgba(148, 163, 184, 0.16)", "#cbd5e1"],
 ] as const;
 
 function tintOf(name: string) {
@@ -28,7 +28,7 @@ export function initials(name: string) {
 }
 
 export function MemberAvatar({ name, size = 26, removed = false }: { name: string; size?: number; removed?: boolean }) {
-  const [bg, ink] = removed ? (["#f1f5f9", "#94a3b8"] as const) : tintOf(name);
+  const [bg, ink] = removed ? (["rgba(148, 163, 184, 0.1)", "#64748b"] as const) : tintOf(name);
   return (
     <Avatar size={size} style={{ background: bg, color: ink, fontSize: size * 0.4, fontWeight: 600, flex: "none" }}>
       {initials(name)}

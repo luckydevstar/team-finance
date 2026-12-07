@@ -111,7 +111,7 @@ function WalletDialog({ wallet, onClose }: { wallet: Wallet | null; onClose: (sa
             onChange={(value) => setAmount(value ?? null)}
           />
         </div>
-        <div style={{ padding: "8px 12px", borderRadius: 10, background: "#f8fafc", fontSize: 13, color: "#475569" }}>
+        <div style={{ padding: "8px 12px", borderRadius: 10, background: "var(--tw-elevated)", fontSize: 13, color: "var(--tw-text)" }}>
           Every transaction from {day(from)} on moves it: money in adds, money out takes away — transfers too, but not
           base fees, which are kept out of the wallet. Earlier ones don&apos;t count.
         </div>
@@ -135,7 +135,7 @@ export function WalletCard({ wallet }: { wallet: Wallet | null }) {
       style={{ marginBottom: 16 }}
       title={
         <span>
-          <WalletOutlined style={{ color: "#4f46e5", marginRight: 8 }} />
+          <WalletOutlined style={{ color: "var(--tw-accent)", marginRight: 8 }} />
           Wallet
         </span>
       }

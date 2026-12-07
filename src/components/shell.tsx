@@ -44,9 +44,9 @@ export function Shell({
           gap: 12,
           padding: "0 20px",
           height: 60,
-          background: "rgba(255,255,255,0.86)",
+          background: "var(--tw-header)",
           backdropFilter: "saturate(180%) blur(12px)",
-          borderBottom: "1px solid #e2e8f0",
+          borderBottom: "1px solid var(--tw-line)",
         }}
       >
         <Link href={carry("/")} style={{ display: "inline-flex", alignItems: "center", gap: 10, color: "inherit" }}>
@@ -90,7 +90,7 @@ export function Shell({
         </nav>
 
         <Tag
-          bordered={false}
+          variant="filled"
           color={viewer.canWrite ? "purple" : "default"}
           icon={viewer.canWrite ? <SafetyOutlined /> : undefined}
           className="tw-hide-narrow"

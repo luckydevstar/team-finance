@@ -216,10 +216,10 @@ function DownloadDialog({ month, onClose }: { month: Month; onClose: () => void 
                 marginTop: 8,
                 maxHeight: 220,
                 overflowY: "auto",
-                border: "1px solid #e2e8f0",
+                border: "1px solid var(--tw-line-strong)",
                 borderRadius: 8,
                 padding: "6px 10px",
-                background: "#f8fafc",
+                background: "var(--tw-elevated)",
                 fontSize: 12,
                 lineHeight: 1.8,
               }}
@@ -227,7 +227,7 @@ function DownloadDialog({ month, onClose }: { month: Month; onClose: () => void 
               {found.files.map((f) => (
                 <div key={f.name} style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
                   <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.name}</span>
-                  <span className="tw-num" style={{ color: "#94a3b8", flex: "none" }}>
+                  <span className="tw-num" style={{ color: "var(--tw-faint)", flex: "none" }}>
                     {fileSize(f.size)}
                   </span>
                 </div>

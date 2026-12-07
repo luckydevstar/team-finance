@@ -66,9 +66,9 @@ export function LoginCard() {
         padding: 24,
         // Two soft brand glows behind the card.
         background: `
-          radial-gradient(60rem 40rem at 10% -10%, rgba(99, 102, 241, 0.18), transparent 60%),
-          radial-gradient(50rem 36rem at 110% 110%, rgba(139, 92, 246, 0.16), transparent 60%),
-          #f5f7fb`,
+          radial-gradient(60rem 40rem at 10% -10%, rgba(99, 102, 241, 0.22), transparent 60%),
+          radial-gradient(50rem 36rem at 110% 110%, rgba(139, 92, 246, 0.14), transparent 60%),
+          var(--tw-page)`,
       }}
     >
       <Card
@@ -77,7 +77,7 @@ export function LoginCard() {
           width: "100%",
           maxWidth: 400,
           boxShadow:
-            "0 1px 2px rgba(15, 23, 42, 0.04), 0 24px 48px -24px rgba(15, 23, 42, 0.25)",
+            "var(--tw-shadow)",
         }}
         styles={{ body: { padding: 32 } }}
       >
@@ -146,7 +146,7 @@ export function LoginCard() {
           </Form.Item>
 
           {error && (
-            <div style={{ color: "#dc2626", fontSize: 13, margin: "-6px 0 14px" }}>{error}</div>
+            <div style={{ color: "var(--tw-danger)", fontSize: 13, margin: "-6px 0 14px" }}>{error}</div>
           )}
 
           <Button

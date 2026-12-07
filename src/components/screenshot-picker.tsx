@@ -155,8 +155,8 @@ export function ScreenshotPicker({
           add([...e.dataTransfer.files]);
         }}
         style={{
-          border: `1px dashed ${over ? "#4f46e5" : "#cbd5e1"}`,
-          background: over ? "#eef2ff" : "#f8fafc",
+          border: `1px dashed ${over ? "var(--tw-accent)" : "var(--tw-line-strong)"}`,
+          background: over ? "var(--tw-accent-soft)" : "var(--tw-elevated)",
           borderRadius: 10,
           padding: 10,
           transition: "background 120ms, border-color 120ms",
@@ -179,8 +179,8 @@ export function ScreenshotPicker({
                       height: 78,
                       borderRadius: 8,
                       overflow: "hidden",
-                      background: "#fff",
-                      boxShadow: "0 0 0 1px #e2e8f0",
+                      background: "var(--tw-surface)",
+                      boxShadow: "0 0 0 1px var(--tw-line-strong)",
                     }}
                   >
                     {shot.url ? (
@@ -193,7 +193,7 @@ export function ScreenshotPicker({
                       />
                     ) : (
                       <Tooltip title="This file is missing from storage. Remove it and add it again.">
-                        <div style={{ height: "100%", display: "grid", placeItems: "center", color: "#94a3b8", fontSize: 12 }}>
+                        <div style={{ height: "100%", display: "grid", placeItems: "center", color: "var(--tw-faint)", fontSize: 12 }}>
                           <PictureOutlined style={{ fontSize: 18 }} />
                           Missing
                         </div>
@@ -210,7 +210,7 @@ export function ScreenshotPicker({
                           lineHeight: "16px",
                           padding: "0 5px",
                           borderRadius: 4,
-                          background: "rgba(79, 70, 229, 0.9)",
+                          background: "rgba(99, 102, 241, 0.9)",
                           color: "#fff",
                           pointerEvents: "none",
                         }}
@@ -235,7 +235,7 @@ export function ScreenshotPicker({
                       style={{
                         marginTop: 4,
                         fontSize: 11,
-                        color: "#475569",
+                        color: "var(--tw-text)",
                         whiteSpace: "nowrap",
                         overflow: "hidden",
                         textOverflow: "ellipsis",
@@ -250,7 +250,7 @@ export function ScreenshotPicker({
           </Image.PreviewGroup>
         ) : (
           <div style={{ display: "grid", placeItems: "center", gap: 2, padding: "14px 8px", textAlign: "center" }}>
-            <PictureOutlined style={{ fontSize: 22, color: "#94a3b8" }} />
+            <PictureOutlined style={{ fontSize: 22, color: "var(--tw-faint)" }} />
             <Typography.Text type="secondary" style={{ fontSize: 13 }}>
               Press <b>{PASTE_KEY}</b> to paste a screenshot, drop images here, or upload. You can add several at once.
             </Typography.Text>
