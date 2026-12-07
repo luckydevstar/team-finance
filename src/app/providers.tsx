@@ -2,6 +2,8 @@
 
 import { App, ConfigProvider, theme } from "antd";
 
+import { showRipple } from "@/lib/ripple";
+
 /**
  * antd's App wrapper, which is what makes `App.useApp()` work — message and
  * modal calls outside it silently do nothing in v6.
@@ -13,6 +15,7 @@ import { App, ConfigProvider, theme } from "antd";
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <ConfigProvider
+      wave={{ showEffect: showRipple }}
       theme={{
         algorithm: theme.defaultAlgorithm,
         token: {

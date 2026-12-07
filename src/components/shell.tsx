@@ -104,9 +104,10 @@ export function Shell({
             <Button htmlType="submit" type="text" icon={<LogoutOutlined />} aria-label="Sign out" />
           </Tooltip>
         </form>
+        <div className="tw-glow-line" aria-hidden style={{ position: "absolute", left: 0, right: 0, bottom: -1 }} />
       </header>
 
-      <main style={{ maxWidth: 1360, margin: "0 auto", padding: "24px 20px 48px" }}>{children}</main>
+      <main className="tw-enter" style={{ maxWidth: 1360, margin: "0 auto", padding: "24px 20px 48px" }}>{children}</main>
     </div>
   );
 }
